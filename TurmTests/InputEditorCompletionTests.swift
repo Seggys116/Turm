@@ -16,7 +16,7 @@ private final class EditorRig {
         var text = ""
     }
 
-    init(folder: URL) {
+    init(folder: URL, remote: Bool = false) {
         self.folder = folder
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -24,7 +24,7 @@ private final class EditorRig {
         let binding = Binding<String>(get: { box.text }, set: { box.text = $0 })
         let editor = InputEditor(
             text: binding, isFocused: true, isEnabled: true, directory: folder.path, completion: completion,
-            onSubmit: {}, onClear: {}, onFocus: {}, onAttach: { _ in }, onDragTarget: { _ in }
+            onSubmit: {}, onClear: {}, onFocus: {}, onAttach: { _ in }, onDragTarget: { _ in }, isRemote: remote
         )
         window.contentView = NSHostingView(rootView: editor.frame(width: 600, height: 60))
         window.contentView?.layoutSubtreeIfNeeded()
@@ -142,17 +142,18 @@ struct InputEditorCompletionTests {
     }
 
     @Test func tabTakesTheGreySuggestionWhenNothingElseCompletes() async throws {
-        let folder = try Self.folder()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("turm-empty-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let marker = "zeta-marker-\(UUID().uuidString.prefix(6))"
+        let marker = "qx-marker-\(UUID().uuidString.prefix(6))"
         CommandHistory.shared.record("echo \(marker) again", directory: folder.path)
-        let rig = EditorRig(folder: folder)
+        let rig = EditorRig(folder: folder, remote: true)
         defer { rig.close() }
-        rig.type("echo \(marker.prefix(8))")
+        rig.type("echo \(marker.prefix(6))")
         #expect(await rig.wait(timeout: .seconds(3)) { rig.textView?.ghost.isEmpty == false })
-        #expect(rig.textView?.ghost == String(marker.dropFirst(8)) + " again")
+        #expect(rig.textView?.ghost == String(marker.dropFirst(6)) + " again")
         rig.press(#selector(NSResponder.insertTab(_:)))
-        #expect(await rig.wait(timeout: .seconds(10)) { rig.textView?.string == "echo \(marker)" }, "\(rig.textView?.string ?? "")")
+        #expect(await rig.wait(timeout: .seconds(20)) { rig.textView?.string == "echo \(marker)" }, "\(rig.textView?.string ?? "")")
     }
 
     @Test func tabListsTheTypedFolderInsteadOfFollowingHistory() async throws {

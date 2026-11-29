@@ -41,13 +41,18 @@ final class BlockSelection {
         Self.panes.add(self)
     }
 
-    static var anySelection: Bool {
-        panes.allObjects.contains { $0.hasSelection }
+    private static func selections(in window: NSWindow?) -> [BlockSelection] {
+        guard let window else { return [] }
+        return panes.allObjects.filter { $0.responder?.window === window }
+    }
+
+    static func anySelection(in window: NSWindow?) -> Bool {
+        selections(in: window).contains { $0.hasSelection }
     }
 
     @discardableResult
-    static func copyAny(to pasteboard: NSPasteboard = .general) -> Bool {
-        panes.allObjects.first { $0.hasSelection }?.copySelection(to: pasteboard) ?? false
+    static func copyAny(in window: NSWindow?, to pasteboard: NSPasteboard = .general) -> Bool {
+        selections(in: window).first { $0.hasSelection }?.copySelection(to: pasteboard) ?? false
     }
 
     private struct WeakText {
@@ -137,7 +142,7 @@ final class BlockSelection {
     }
 
     func press(at point: CGPoint, clicks: Int, extend: Bool) {
-        for other in Self.panes.allObjects where other !== self && other.hasSelection { other.clear() }
+        for other in Self.selections(in: responder?.window) where other !== self && other.hasSelection { other.clear() }
         refreshLayout()
         granularity = SelectionGranularity(clicks: clicks)
         guard let hit = hit(point, insertion: granularity == .character) else {

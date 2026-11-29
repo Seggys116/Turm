@@ -106,12 +106,12 @@ final class KeyView: NSView, NSUserInterfaceValidations {
     }
 
     @objc func copy(_ sender: Any?) {
-        BlockSelection.copyAny()
+        BlockSelection.copyAny(in: window)
     }
 
     func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
-        case #selector(copy(_:)): BlockSelection.anySelection
+        case #selector(copy(_:)): BlockSelection.anySelection(in: window)
         case #selector(paste(_:)): true
         default: false
         }

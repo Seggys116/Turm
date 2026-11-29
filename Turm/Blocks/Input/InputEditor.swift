@@ -964,12 +964,12 @@ final class EditorTextView: NSTextView {
     }
 
     override func copy(_ sender: Any?) {
-        if selectedRange().length == 0, BlockSelection.copyAny() { return }
+        if selectedRange().length == 0, BlockSelection.copyAny(in: window) { return }
         super.copy(sender)
     }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        if item.action == #selector(NSText.copy(_:)), selectedRange().length == 0, BlockSelection.anySelection { return true }
+        if item.action == #selector(NSText.copy(_:)), selectedRange().length == 0, BlockSelection.anySelection(in: window) { return true }
         return super.validateUserInterfaceItem(item)
     }
 
