@@ -35,6 +35,20 @@ final class BlockSelection {
     @ObservationIgnored private var views: [PieceID: [Int: WeakText]] = [:]
     @ObservationIgnored private var unit: SelectionUnit?
     @ObservationIgnored private var granularity = SelectionGranularity.character
+    private static let panes = NSHashTable<BlockSelection>.weakObjects()
+
+    init() {
+        Self.panes.add(self)
+    }
+
+    static var anySelection: Bool {
+        panes.allObjects.contains { $0.hasSelection }
+    }
+
+    @discardableResult
+    static func copyAny(to pasteboard: NSPasteboard = .general) -> Bool {
+        panes.allObjects.first { $0.hasSelection }?.copySelection(to: pasteboard) ?? false
+    }
 
     private struct WeakText {
         weak var view: BlockTextNSView?
@@ -123,6 +137,7 @@ final class BlockSelection {
     }
 
     func press(at point: CGPoint, clicks: Int, extend: Bool) {
+        for other in Self.panes.allObjects where other !== self && other.hasSelection { other.clear() }
         refreshLayout()
         granularity = SelectionGranularity(clicks: clicks)
         guard let hit = hit(point, insertion: granularity == .character) else {

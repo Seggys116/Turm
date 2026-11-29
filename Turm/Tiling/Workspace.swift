@@ -215,7 +215,7 @@ final class Workspace {
                 )
             } : []
             return ArchivedSession(
-                pane: pane, directory: directory, shell: session.archiveShell, history: BlockArchive.cappedHistory(session.history.entries),
+                pane: pane, directory: directory, shell: session.archiveShell, history: BlockArchive.cappedHistory(session.localHistory.entries),
                 sshHostID: sshHostID, localDirectory: localDirectory, remoteTarget: remoteTarget,
                 showsFiles: session.showsFiles, blocks: blocks
             )

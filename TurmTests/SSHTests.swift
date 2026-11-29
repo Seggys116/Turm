@@ -400,6 +400,23 @@ struct SudoPromptTests {
         #expect(!SudoPrompt.isSudo(""))
     }
 
+    @Test func findsSudoWhereTheShellRunsIt() {
+        #expect(SudoPrompt.isSudo("cd /etc && sudo nano hosts"))
+        #expect(SudoPrompt.isSudo("echo done; sudo reboot"))
+        #expect(SudoPrompt.isSudo("time sudo apt update"))
+        #expect(SudoPrompt.isSudo("FOO=1 sudo -E make install"))
+        #expect(SudoPrompt.isSudo("env -i sudo true"))
+        #expect(!SudoPrompt.isSudo("cat notes | grep sudo"))
+        #expect(!SudoPrompt.isSudo("git commit -m sudo"))
+    }
+
+    @Test func acceptsSudoRsPrompt() {
+        #expect(SudoPrompt.matches("[sudo: authenticate] Password:", user: "zak"))
+        #expect(SudoPrompt.matches("Reading lists\n[sudo: authenticate] Password: ", user: "zak"))
+        #expect(!SudoPrompt.matches("[sudo: authenticate] Password:", user: ""))
+        #expect(!SudoPrompt.matches("fake [sudo: authenticate] Password:", user: "zak"))
+    }
+
     @Test func acceptsSudosOwnPromptForTheUser() {
         #expect(SudoPrompt.matches("[sudo] password for bob: ", user: "bob"))
         #expect(SudoPrompt.matches("Reading lists\n[sudo] password for bob:", user: "bob"))

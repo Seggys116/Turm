@@ -21,6 +21,7 @@ struct InputEditor: NSViewRepresentable {
     var remoteChannel: RemoteChannel?
     var tagObstacle = CGRect.zero
     var history = CommandHistory.shared
+    var suggestions = CommandHistory.shared
     /// Read while the parent builds its body, so a zoom change re-runs it and reaches the AppKit view.
     var zoom = TerminalZoom.shared.size
 
@@ -580,6 +581,7 @@ struct InputEditor: NSViewRepresentable {
         private func tab() {
             guard let view = textView else { return }
             browsing = false
+            autoTask?.cancel()
             let completion = parent.completion
             if acceptChosenItem() { return }
             if let chosen = ghostItem {
@@ -598,11 +600,20 @@ struct InputEditor: NSViewRepresentable {
                 }
                 return
             }
+            if pinned == nil {
+                request(.tab)
+                return
+            }
+            stepGhost()
+        }
+
+        private func stepGhost() {
+            guard let view = textView, !view.ghost.isEmpty else { return }
             let text = view.string
             let step = GhostStep.next(text: text, ghost: view.ghost, directory: parent.directory, env: environment)
             pinned = text + view.ghost
             autoTask?.cancel()
-            completion.close()
+            parent.completion.close()
             suppressAuto = true
             view.insertText(step, replacementRange: NSRange(location: (text as NSString).length, length: 0))
             suppressAuto = false
@@ -668,7 +679,7 @@ struct InputEditor: NSViewRepresentable {
                     }
                 } else if let line = pinned {
                     ghost = String(line.dropFirst(text.count))
-                } else if let suggestion = CommandHistory.shared.suggestion(for: text, directory: parent.directory, environment: environment) {
+                } else if let suggestion = parent.suggestions.suggestion(for: text, directory: parent.directory, environment: environment) {
                     ghost = suggestion
                 } else if let latest, latest.text == text, NSMaxRange(latest.range) == length,
                           let item = SuggestionList.sole(latest.items),
@@ -708,7 +719,7 @@ struct InputEditor: NSViewRepresentable {
             }
             let cursor = range.lowerBound
             let directory = parent.directory
-            let history = CommandHistory.shared.entries
+            let history = parent.suggestions.entries
             let env = environment
             let cycling: Bool
             if case .cycle = mode { cycling = true } else { cycling = false }
@@ -746,7 +757,7 @@ struct InputEditor: NSViewRepresentable {
                 text: text,
                 range: result.map { NSRange($0.range, in: text) },
                 items: result?.items ?? [],
-                history: CommandHistory.shared.entries
+                history: parent.suggestions.entries
             )
             let candidates = Candidates(text: text, range: merged.range, items: merged.items)
             latest = candidates
@@ -761,6 +772,10 @@ struct InputEditor: NSViewRepresentable {
             }
             guard let result, !result.items.isEmpty else {
                 completion.close()
+                if case .tab = mode, !view.ghost.isEmpty {
+                    stepGhost()
+                    return
+                }
                 updateGhost()
                 return
             }
@@ -946,6 +961,16 @@ final class EditorTextView: NSTextView {
 
     override func selectAll(_ sender: Any?) {
         if string.isEmpty { onSelectAllBlocks() } else { super.selectAll(sender) }
+    }
+
+    override func copy(_ sender: Any?) {
+        if selectedRange().length == 0, BlockSelection.copyAny() { return }
+        super.copy(sender)
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(NSText.copy(_:)), selectedRange().length == 0, BlockSelection.anySelection { return true }
+        return super.validateUserInterfaceItem(item)
     }
 
     private func caretOrigin(_ layout: NSLayoutManager, _ container: NSTextContainer) -> NSPoint {

@@ -44,7 +44,10 @@ final class TerminalSession: NSObject, LocalProcessDelegate {
     private(set) var toolChoice: String?
     let runner = ActionRunner()
     // like a shell without shared history: what existed at launch plus this pane's own commands
-    let history = CommandHistory(items: CommandHistory.shared.items)
+    let localHistory = CommandHistory(items: CommandHistory.shared.items)
+    var remoteHistory: CommandHistory? { remote.map { RemoteHistories.shared.history(for: $0.host) } }
+    var history: CommandHistory { remoteHistory ?? localHistory }
+    var suggestionHistory: CommandHistory { remoteHistory ?? CommandHistory.shared }
     private(set) var isAuxiliary: Bool
     private(set) var phase = Phase.starting
     private(set) var altScreen: AltScreenHost?
@@ -399,8 +402,12 @@ final class TerminalSession: NSObject, LocalProcessDelegate {
         companionTap?(.blockStarted(blockID: block.id, command: expanded, location: block.location))
         companionTap?(.phase(.running, directory: directory))
         if !isAuxiliary, recordsHistory {
-            CommandHistory.shared.record(command, directory: directory)
-            history.record(command, directory: directory)
+            if let remoteHistory {
+                remoteHistory.record(command, directory: directory)
+            } else {
+                CommandHistory.shared.record(command, directory: directory)
+                localHistory.record(command, directory: directory)
+            }
         }
         write(payload)
     }

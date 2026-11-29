@@ -110,7 +110,7 @@ enum WorkspaceArchive {
             }
         }
         session.showsFiles = showsFiles
-        session.history.restore(shell.history)
+        session.localHistory.restore(shell.history)
         return session
     }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.6
+
+- Output from programs that draw their own full-width lines, such as claude without its full-screen mode, no longer wraps onto an extra line. Symbols the terminal font lacks (the record dot, the corner mark, spinner stars and similar) were drawn in a fallback font wider than a character cell, so a line sized to the exact column count overflowed. Each glyph is now fitted to the cell, or two cells for wide characters.
+- Command-C copies output selected in another pane of a split, and in a pane where a command is running, instead of playing the error sound. Selecting output in one pane clears the selection in the others.
+- Tab lists what is actually in the folder you have typed, and only steps through the grey history suggestion when there is nothing to complete. The Right Arrow key still takes the whole suggestion.
+- Commands typed inside an SSH session are kept in a history of their own for that host, not in your local history. Leaving the session no longer leaves them in the local suggestions and up-arrow list, and suggestions and completions inside the session come from that host's own history.
+- Saved sudo passwords are offered for sudo-rs's "[sudo: authenticate] Password:" prompt, and for sudo run after another command, as in "cd /etc && sudo nano hosts" or "time sudo apt update".
+
 ## 2.1.5
 
 - Accepting a completion with Tab, Enter or a click no longer adds a space after it, so you can keep typing the next part of a path or word straight away. An open quote is still closed.

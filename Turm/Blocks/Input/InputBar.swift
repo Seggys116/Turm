@@ -75,7 +75,8 @@ struct InputBar: View {
                     isRemote: session.isRemote,
                     remoteChannel: session.remoteChannel,
                     tagObstacle: chipsFrame.offsetBy(dx: -editorFrame.minX, dy: -editorFrame.minY),
-                    history: session.history
+                    history: session.history,
+                    suggestions: session.suggestionHistory
                 )
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editorFrame = $0 }
             }

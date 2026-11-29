@@ -141,7 +141,7 @@ struct InputEditorCompletionTests {
         #expect(!line.contains("iTunes") && !line.contains("com.apple"), "\(line)")
     }
 
-    @Test func tabStillTakesTheGreySuggestionFirst() async throws {
+    @Test func tabTakesTheGreySuggestionWhenNothingElseCompletes() async throws {
         let folder = try Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let marker = "zeta-marker-\(UUID().uuidString.prefix(6))"
@@ -152,7 +152,24 @@ struct InputEditorCompletionTests {
         #expect(await rig.wait(timeout: .seconds(3)) { rig.textView?.ghost.isEmpty == false })
         #expect(rig.textView?.ghost == String(marker.dropFirst(8)) + " again")
         rig.press(#selector(NSResponder.insertTab(_:)))
-        #expect(rig.textView?.string == "echo \(marker)")
+        #expect(await rig.wait(timeout: .seconds(10)) { rig.textView?.string == "echo \(marker)" }, "\(rig.textView?.string ?? "")")
+    }
+
+    @Test func tabListsTheTypedFolderInsteadOfFollowingHistory() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("turm-history-\(UUID().uuidString)")
+        for name in ["aaa-dir", "bbb-dir"] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(at: folder) }
+        CommandHistory.shared.record("cd \(folder.path)/aaa-dir", directory: folder.path)
+        let rig = EditorRig(folder: folder)
+        defer { rig.close() }
+        let typed = "cd \(folder.path)/"
+        rig.type(typed)
+        #expect(await rig.wait(timeout: .seconds(5)) { rig.textView?.ghost == "aaa-dir" })
+        rig.press(#selector(NSResponder.insertTab(_:)))
+        #expect(await rig.wait(timeout: .seconds(10)) { rig.completion.items.contains { $0.insert.contains("bbb-dir") } }, "\(rig.completion.items)")
+        #expect(rig.textView?.string == typed)
     }
 
     @Test func anImpossibleHistoryLineIsNotSuggested() async throws {

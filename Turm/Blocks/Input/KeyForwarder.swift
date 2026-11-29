@@ -24,7 +24,7 @@ struct KeyForwarder: NSViewRepresentable {
     }
 }
 
-final class KeyView: NSView {
+final class KeyView: NSView, NSUserInterfaceValidations {
     override var mouseDownCanMoveWindow: Bool { false }
 
     var session: TerminalSession?
@@ -102,6 +102,18 @@ final class KeyView: NSView {
         case 55: return raw & 0x8 != 0
         case 54: return raw & 0x10 != 0
         default: return nil
+        }
+    }
+
+    @objc func copy(_ sender: Any?) {
+        BlockSelection.copyAny()
+    }
+
+    func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)): BlockSelection.anySelection
+        case #selector(paste(_:)): true
+        default: false
         }
     }
 

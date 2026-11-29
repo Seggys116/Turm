@@ -138,6 +138,7 @@ final class BlockTextNSView: NSTextView {
         result.beginEditing()
         result.mutableString.replaceOccurrences(of: " ", with: "\u{00A0}", options: .literal, range: whole)
         result.addAttribute(.paragraphStyle, value: wrapping, range: whole)
+        GlyphFit.apply(to: result, cellWidth: TerminalMetrics.cellWidth)
         result.endEditing()
         return result
     }

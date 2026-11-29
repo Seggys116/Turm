@@ -471,11 +471,14 @@ final class BlockEmulator: TerminalDelegate {
         var run = ""
         var runAttribute = Attribute.empty
         var runPayload: String?
+        var runWide = false
         var started = false
         var units = 0
         func flush() {
             guard started, !run.isEmpty else { return }
-            result.append(AttributedString(run, attributes: container(runAttribute, link: runPayload.flatMap(link))))
+            var attributes = container(runAttribute, link: runPayload.flatMap(link))
+            if runWide { attributes[CellSpanKey.self] = 2 }
+            result.append(AttributedString(run, attributes: attributes))
             units += run.utf16.count
             run = ""
         }
@@ -484,10 +487,12 @@ final class BlockEmulator: TerminalDelegate {
             if cell.width == 0 { continue }
             let attribute = cell.attribute
             let payload = cell.hasPayload ? cell.getPayload() as? String : nil
-            if !started || attribute != runAttribute || payload != runPayload {
+            let wide = cell.width == 2
+            if !started || attribute != runAttribute || payload != runPayload || wide != runWide {
                 flush()
                 runAttribute = attribute
                 runPayload = payload
+                runWide = wide
                 started = true
             }
             let character = terminal.getCharacter(for: cell)

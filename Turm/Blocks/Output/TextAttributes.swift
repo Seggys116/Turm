@@ -28,11 +28,21 @@ enum FontStyleKey: AttributedStringKey, ObjectiveCConvertibleAttributedStringKey
     static func value(for object: NSNumber) throws -> Int { object.intValue }
 }
 
+enum CellSpanKey: AttributedStringKey, ObjectiveCConvertibleAttributedStringKey {
+    typealias Value = Int
+    typealias ObjectiveCValue = NSNumber
+    static let name = "turm.cellSpan"
+
+    static func objectiveCValue(for value: Int) throws -> NSNumber { NSNumber(value: value) }
+    static func value(for object: NSNumber) throws -> Int { object.intValue }
+}
+
 extension AttributeScopes {
     struct TurmTextAttributes: AttributeScope {
         let curlyUnderline: CurlyUnderlineKey
         let blink: BlinkKey
         let fontStyle: FontStyleKey
+        let cellSpan: CellSpanKey
         let appKit: AttributeScopes.AppKitAttributes
     }
 
@@ -43,6 +53,7 @@ extension NSAttributedString.Key {
     static let curlyUnderline = NSAttributedString.Key(CurlyUnderlineKey.name)
     static let blink = NSAttributedString.Key(BlinkKey.name)
     static let fontStyle = NSAttributedString.Key(FontStyleKey.name)
+    static let cellSpan = NSAttributedString.Key(CellSpanKey.name)
 }
 
 enum TerminalFonts {

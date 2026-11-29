@@ -273,3 +273,24 @@ private nonisolated struct HistoryKey: Hashable {
     let command: String
     let directory: String?
 }
+
+final class RemoteHistories {
+    static let shared = RemoteHistories()
+
+    private var byHost: [String: CommandHistory] = [:]
+
+    func history(for host: String) -> CommandHistory {
+        if let known = byHost[host] { return known }
+        let made = CommandHistory(entries: [], store: Self.url(for: host))
+        byHost[host] = made
+        return made
+    }
+
+    private static func url(for host: String) -> URL? {
+        guard !WorkspacePersistence.isRunningTests else { return nil }
+        let name = String(host.lowercased().map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" ? $0 : "_" })
+        return HistoryStore.defaultURL.deletingLastPathComponent()
+            .appendingPathComponent("remote-history", isDirectory: true)
+            .appendingPathComponent(name + ".json")
+    }
+}
