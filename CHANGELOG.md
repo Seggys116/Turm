@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.7
+
+- Tab steps through the grey history suggestion again, one step at a time, as it did before 2.1.6. 2.1.6 made Tab ask the shell for completions before using the suggestion, which broke that.
+
 ## 2.1.6
 
 - Output from programs that draw their own full-width lines, such as claude without its full-screen mode, no longer wraps onto an extra line. Symbols the terminal font lacks (the record dot, the corner mark, spinner stars and similar) were drawn in a fallback font wider than a character cell, so a line sized to the exact column count overflowed. Each glyph is now fitted to the cell, or two cells for wide characters.

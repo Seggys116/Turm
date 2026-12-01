@@ -16,7 +16,7 @@ private final class EditorRig {
         var text = ""
     }
 
-    init(folder: URL, remote: Bool = false) {
+    init(folder: URL) {
         self.folder = folder
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -24,7 +24,7 @@ private final class EditorRig {
         let binding = Binding<String>(get: { box.text }, set: { box.text = $0 })
         let editor = InputEditor(
             text: binding, isFocused: true, isEnabled: true, directory: folder.path, completion: completion,
-            onSubmit: {}, onClear: {}, onFocus: {}, onAttach: { _ in }, onDragTarget: { _ in }, isRemote: remote
+            onSubmit: {}, onClear: {}, onFocus: {}, onAttach: { _ in }, onDragTarget: { _ in }
         )
         window.contentView = NSHostingView(rootView: editor.frame(width: 600, height: 60))
         window.contentView?.layoutSubtreeIfNeeded()
@@ -141,36 +141,38 @@ struct InputEditorCompletionTests {
         #expect(!line.contains("iTunes") && !line.contains("com.apple"), "\(line)")
     }
 
-    @Test func tabTakesTheGreySuggestionWhenNothingElseCompletes() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("turm-empty-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    @Test func tabStillTakesTheGreySuggestionFirst() async throws {
+        let folder = try Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let marker = "qx-marker-\(UUID().uuidString.prefix(6))"
+        let marker = "zeta-marker-\(UUID().uuidString.prefix(6))"
         CommandHistory.shared.record("echo \(marker) again", directory: folder.path)
-        let rig = EditorRig(folder: folder, remote: true)
-        defer { rig.close() }
-        rig.type("echo \(marker.prefix(6))")
-        #expect(await rig.wait(timeout: .seconds(3)) { rig.textView?.ghost.isEmpty == false })
-        #expect(rig.textView?.ghost == String(marker.dropFirst(6)) + " again")
-        rig.press(#selector(NSResponder.insertTab(_:)))
-        #expect(await rig.wait(timeout: .seconds(20)) { rig.textView?.string == "echo \(marker)" }, "\(rig.textView?.string ?? "")")
-    }
-
-    @Test func tabListsTheTypedFolderInsteadOfFollowingHistory() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("turm-history-\(UUID().uuidString)")
-        for name in ["aaa-dir", "bbb-dir"] {
-            try FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
-        }
-        defer { try? FileManager.default.removeItem(at: folder) }
-        CommandHistory.shared.record("cd \(folder.path)/aaa-dir", directory: folder.path)
         let rig = EditorRig(folder: folder)
         defer { rig.close() }
-        let typed = "cd \(folder.path)/"
-        rig.type(typed)
-        #expect(await rig.wait(timeout: .seconds(5)) { rig.textView?.ghost == "aaa-dir" })
+        rig.type("echo \(marker.prefix(8))")
+        #expect(await rig.wait(timeout: .seconds(3)) { rig.textView?.ghost.isEmpty == false })
+        #expect(rig.textView?.ghost == String(marker.dropFirst(8)) + " again")
         rig.press(#selector(NSResponder.insertTab(_:)))
-        #expect(await rig.wait(timeout: .seconds(10)) { rig.completion.items.contains { $0.insert.contains("bbb-dir") } }, "\(rig.completion.items)")
-        #expect(rig.textView?.string == typed)
+        #expect(rig.textView?.string == "echo \(marker)")
+    }
+
+    @Test func tabKeepsSteppingThroughTheGreySuggestion() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let marker = "step-\(UUID().uuidString.prefix(6))"
+        CommandHistory.shared.record("echo \(marker) middle last", directory: folder.path)
+        let rig = EditorRig(folder: folder)
+        defer { rig.close() }
+        rig.type("echo \(marker.prefix(4))")
+        #expect(await rig.wait(timeout: .seconds(3)) { rig.textView?.ghost.isEmpty == false })
+        rig.press(#selector(NSResponder.insertTab(_:)))
+        #expect(rig.textView?.string == "echo \(marker)")
+        rig.press(#selector(NSResponder.insertTab(_:)))
+        #expect(rig.textView?.string == "echo \(marker) middle")
+        rig.press(#selector(NSResponder.insertTab(_:)))
+        #expect(rig.textView?.string == "echo \(marker) middle last")
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(rig.textView?.string == "echo \(marker) middle last")
+        #expect(!rig.completion.isOpen)
     }
 
     @Test func anImpossibleHistoryLineIsNotSuggested() async throws {

@@ -581,7 +581,6 @@ struct InputEditor: NSViewRepresentable {
         private func tab() {
             guard let view = textView else { return }
             browsing = false
-            autoTask?.cancel()
             let completion = parent.completion
             if acceptChosenItem() { return }
             if let chosen = ghostItem {
@@ -600,20 +599,11 @@ struct InputEditor: NSViewRepresentable {
                 }
                 return
             }
-            if pinned == nil {
-                request(.tab)
-                return
-            }
-            stepGhost()
-        }
-
-        private func stepGhost() {
-            guard let view = textView, !view.ghost.isEmpty else { return }
             let text = view.string
             let step = GhostStep.next(text: text, ghost: view.ghost, directory: parent.directory, env: environment)
             pinned = text + view.ghost
             autoTask?.cancel()
-            parent.completion.close()
+            completion.close()
             suppressAuto = true
             view.insertText(step, replacementRange: NSRange(location: (text as NSString).length, length: 0))
             suppressAuto = false
@@ -772,10 +762,6 @@ struct InputEditor: NSViewRepresentable {
             }
             guard let result, !result.items.isEmpty else {
                 completion.close()
-                if case .tab = mode, !view.ghost.isEmpty {
-                    stepGhost()
-                    return
-                }
                 updateGhost()
                 return
             }
