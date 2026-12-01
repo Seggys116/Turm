@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
 --><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>Turm</title><item>
+            <title>2.1.7</title>
+            <pubDate>Tue, 01 Dec 2026 11:56:26 +0000</pubDate>
+            <sparkle:version>21</sparkle:version>
+            <sparkle:shortVersionString>2.1.7</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/Seggys116/Turm/releases/download/v2.1.7/Turm-2.1.7-arm64.dmg" length="9947391" type="application/octet-stream" sparkle:edSignature="wsIb+zeiweZOc6Nw6ZCS7V16IJzvcKlOVHSl+hG+juFvrw1WvehpuLyaEqRqy5fDn04FT9PbGtR/O9Rf6vfRAA=="></enclosure>
+        </item>
+    <item>
             <title>2.1.6</title>
             <pubDate>Sun, 29 Nov 2026 19:17:43 +0000</pubDate>
             <sparkle:version>20</sparkle:version>
@@ -81,16 +90,7 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <enclosure url="https://github.com/Seggys116/Turm/releases/download/v2.0.1/Turm-2.0.1-arm64.dmg" length="9721590" type="application/octet-stream" sparkle:edSignature="La6E7tYgZreXnRdYlk/RhVDUrQk89MVuZZC2PyNpPUjaEGXvM34nRgrXATd07eFuMQpQnRpOZl1jjNmz7ItsCQ=="></enclosure>
         </item>
-    <item>
-            <title>2.0.0</title>
-            <pubDate>Sun, 25 Oct 2026 11:14:39 +0000</pubDate>
-            <sparkle:version>11</sparkle:version>
-            <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/Seggys116/Turm/releases/download/v2.0.0/Turm-2.0.0-arm64.dmg" length="9704931" type="application/octet-stream" sparkle:edSignature="My37LlsozevJz4pGhdSWy7Ov1yEZZcUAcvujTm/VN844XZRJyUU0qAn/4YNyHXcUIx7aVMjpCg6C9OP1GTkVBw=="></enclosure>
-        </item>
     </channel></rss><!-- sparkle-signatures:
-edSignature: lxx3RYMPKTabsTnkzIssGYfJdPyceDQEsQnjJu63qKtr5W7POcz/r6ogSA4dKmK5vj2kIdrR9TpyTMmd5sdhDg==
+edSignature: bZivZezpNsFP+VtEaIGZenQIf+MKiVOocLUF9jZ25ggMAfJvuipknw6s12JIssdiOXFEdFAxd+VLfnBHkxLmAg==
 length: 7272
 -->
