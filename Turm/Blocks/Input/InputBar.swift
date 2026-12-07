@@ -11,6 +11,7 @@ struct InputBar: View {
     @State private var branchMenuOpen = false
     @State private var newBranchOpen = false
     @State private var diffMenuOpen = false
+    @State private var environmentMenuOpen = false
     @State private var gitPanel: GitPanel?
     @State private var shortcutEditorOpen = false
     @State private var hostMenuOpen = false
@@ -167,6 +168,7 @@ struct InputBar: View {
             .anchoredMenu(isOpen: $remotePathMenuOpen) {
                 RemotePathMenu(session: session) { remotePathMenuOpen = false }
             }
+        environmentChip
     }
 
     @ViewBuilder
@@ -235,10 +237,34 @@ struct InputBar: View {
             }
             .help("Git changes")
         }
+        environmentChip
+    }
+
+    @ViewBuilder
+    private var environmentChip: some View {
+        if let environment = session.activeEnvironment {
+            Chip(text: environment.name, isActive: environmentMenuOpen) {
+                Image(systemName: "shippingbox").chipIcon()
+            }
+                .help(environment.kindLabel)
+                .onTapGesture {
+                    pathMenuOpen = false
+                    branchMenuOpen = false
+                    newBranchOpen = false
+                    diffMenuOpen = false
+                    hostMenuOpen = false
+                    remotePathMenuOpen = false
+                    environmentMenuOpen.toggle()
+                }
+                .anchoredMenu(isOpen: $environmentMenuOpen) {
+                    EnvironmentMenu(session: session, environment: environment) { environmentMenuOpen = false }
+                }
+        }
     }
 
     private func toggle(path: Bool) {
         newBranchOpen = false
+        environmentMenuOpen = false
         if path {
             branchMenuOpen = false
             diffMenuOpen = false

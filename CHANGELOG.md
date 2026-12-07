@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.8
+
+- The bar above the input shows the Python virtual environment or conda environment your shell has active, such as `.venv` after `source .venv/bin/activate`. Click it to deactivate the environment, copy its path or name, or open its folder. It follows `deactivate` and `conda deactivate`, appears inside SSH sessions, and also shows in the iPhone and iPad app, for both Mac sessions and direct SSH connections.
+
 ## 2.1.7
 
 - Tab steps through the grey history suggestion again, one step at a time, as it did before 2.1.6. 2.1.6 made Tab ask the shell for completions before using the suggestion, which broke that.

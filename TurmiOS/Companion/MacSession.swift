@@ -50,6 +50,7 @@ final class MacSession: TerminalTab, BlockSession {
     var location: String { summary?.location ?? shell.blocks.last?.location ?? "" }
     var directory: String { summary?.directory ?? shell.blocks.last?.directory ?? "" }
     var branch: String? { summary?.branch }
+    var activeEnvironment: ActiveEnvironment? { summary?.environment }
     var remoteLabel: String? { summary?.remoteLabel }
     var shortcuts: [Shortcut] { connection?.shortcuts ?? [] }
 

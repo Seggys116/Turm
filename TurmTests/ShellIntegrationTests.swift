@@ -68,6 +68,35 @@ private func exportReachesCompletion(shell: String, name: String) async throws {
 }
 
 @MainActor
+private func activatesVirtualEnvironment(shell: String) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("turm-venv-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let made = Process()
+    made.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    made.arguments = ["python3", "-m", "venv", "--without-pip", root.path]
+    try made.run()
+    made.waitUntilExit()
+    try #require(made.terminationStatus == 0)
+    let expected = root.resolvingSymlinksInPath().path
+
+    let session = makeSession(shell: shell)
+    defer { session.terminate() }
+    #expect(await wait { session.phase == .ready })
+    session.submit("source \(ShellIntegration.quoted(root.path + "/bin/activate"))")
+    _ = try await finished(session, 1)
+    session.submit("python3 -c 'import sys; print(sys.prefix)'")
+    let reported = try await finished(session, 2)
+    #expect(URL(fileURLWithPath: reported.plainOutput).resolvingSymlinksInPath().path == expected)
+    #expect(await wait { session.liveEnvironment?["VIRTUAL_ENV"] == root.path })
+    let shown = try #require(session.activeEnvironment)
+    #expect(shown.kind == .venv)
+    #expect(shown.path == root.path)
+    session.submit(shown.deactivateCommand)
+    _ = try await finished(session, 3)
+    #expect(await wait { session.activeEnvironment == nil })
+}
+
+@MainActor
 private func exercise(shell: String) async throws {
     let session = makeSession(shell: shell)
     defer { session.terminate() }
@@ -138,6 +167,10 @@ struct BashIntegrationTests {
         try await exportReachesCompletion(shell: "/bin/bash", name: "TURM_LIVE_BASH")
     }
 
+    @Test func activatedVirtualEnvironmentIsUsed() async throws {
+        try await activatesVirtualEnvironment(shell: "/bin/bash")
+    }
+
     @Test func launchDescribesBashSubmission() throws {
         ShellIntegration.forcedShell = "/bin/bash"
         defer { ShellIntegration.forcedShell = nil }
@@ -161,6 +194,10 @@ struct BashIntegrationTests {
 struct ZshIntegrationTests {
     @Test func exportedVariablesReachCompletion() async throws {
         try await exportReachesCompletion(shell: "/bin/zsh", name: "TURM_LIVE_ZSH")
+    }
+
+    @Test func activatedVirtualEnvironmentIsUsed() async throws {
+        try await activatesVirtualEnvironment(shell: "/bin/zsh")
     }
 }
 

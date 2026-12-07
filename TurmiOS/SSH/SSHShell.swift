@@ -29,6 +29,7 @@ final class SSHShell {
     private(set) var remote: Remote?
     private(set) var directory = ""
     var git: CompanionGit?
+    private(set) var environment: ActiveEnvironment?
 
     @ObservationIgnored var send: ([UInt8]) -> Void = { _ in }
     @ObservationIgnored var resizeTerminal: (Int, Int) -> Void = { _, _ in }
@@ -72,6 +73,7 @@ final class SSHShell {
         remote = nil
         home = nil
         git = nil
+        environment = nil
         fallbackHost = host
         if cols >= 2, rows >= 2 { size = (cols, rows) }
         phase = .starting
@@ -89,6 +91,7 @@ final class SSHShell {
         finishCommand(exitCode: nil)
         phase = .inactive
         remote = nil
+        environment = nil
         hello = nil
         prelude = []
     }
@@ -106,7 +109,9 @@ final class SSHShell {
                 hello = (token, kind, host)
             case .event(.remotePrompt(let token, let exitCode, let path)):
                 remotePrompt(token: token, exitCode: exitCode, directory: path)
-            case .event(.promptReady), .event(.environment), .event(.notification), .event(.sshStarted):
+            case .event(.environment(let variables)):
+                if !variables.isEmpty { environment = ActiveEnvironment.detect(in: variables) }
+            case .event(.promptReady), .event(.notification), .event(.sshStarted):
                 continue
             }
         }

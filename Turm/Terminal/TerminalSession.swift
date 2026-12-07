@@ -39,6 +39,8 @@ final class TerminalSession: NSObject, LocalProcessDelegate {
     private var reconnectDirectory: String?
     var restoreNotice: String?
     private(set) var git: GitStatus?
+    private var localEnvironment: ActiveEnvironment?
+    private var remoteEnvironment: ActiveEnvironment?
     private(set) var project = ProjectSnapshot.empty
     private(set) var variantChoices: [String: Int] = [:]
     private(set) var toolChoice: String?
@@ -180,6 +182,7 @@ final class TerminalSession: NSObject, LocalProcessDelegate {
     var isRemote: Bool { !remotes.isEmpty || pendingReconnect || restoredHostID != nil || restoredTarget != nil }
 
     private var insideRemote: Bool { !remotes.isEmpty }
+    var activeEnvironment: ActiveEnvironment? { insideRemote ? remoteEnvironment : localEnvironment }
 
     var archiveShell: ShellKind {
         switch shellKind {
@@ -679,10 +682,14 @@ final class TerminalSession: NSObject, LocalProcessDelegate {
         case .event(.environment(let variables)):
             guard !variables.isEmpty else { return }
             if insideRemote || pendingHello != nil {
-                if remotes.count <= 1 { connection?.channel.environment = variables }
+                if remotes.count <= 1 {
+                    connection?.channel.environment = variables
+                    remoteEnvironment = ActiveEnvironment.detect(in: variables)
+                }
                 return
             }
             liveEnvironment = variables
+            localEnvironment = ActiveEnvironment.detect(in: variables)
             guard paneFocused || !Self.liveEnvironmentApplied else { return }
             Self.liveEnvironmentApplied = true
             completionEnvironment.applyLiveEnvironment(variables)
@@ -794,6 +801,7 @@ final class TerminalSession: NSObject, LocalProcessDelegate {
 
     private func endRemote() {
         remotes.removeAll()
+        remoteEnvironment = nil
         localDirectory = nil
         reloadingToken = nil
         pendingHello = nil

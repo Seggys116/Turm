@@ -337,7 +337,8 @@ final class CompanionBridge {
             id: id, title: session.title, location: session.location, phase: Self.phase(of: session),
             activity: Self.activity(of: session), remoteLabel: session.remoteLabel, windowTitle: entry.workspace?.focusedTitle,
             branch: session.git?.branch, directory: session.directory, program: session.displayedProgram,
-            spaceID: entry.workspace?.spaceID, spaceName: entry.workspace?.spaceName, spaceSymbol: entry.workspace?.spaceSymbol
+            spaceID: entry.workspace?.spaceID, spaceName: entry.workspace?.spaceName, spaceSymbol: entry.workspace?.spaceSymbol,
+            environment: session.activeEnvironment
         )
     }
 

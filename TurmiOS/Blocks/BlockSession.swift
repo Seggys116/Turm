@@ -28,6 +28,7 @@ protocol BlockSession: AnyObject, Observable {
     var location: String { get }
     var directory: String { get }
     var branch: String? { get }
+    var activeEnvironment: ActiveEnvironment? { get }
     var remoteLabel: String? { get }
     var editor: ShortcutTarget? { get set }
     var showsBranches: Bool { get set }

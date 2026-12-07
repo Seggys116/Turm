@@ -101,6 +101,9 @@ struct MacInputBar<Session: BlockSession>: View {
                 if let branch = session.branch, session.remoteLabel == nil {
                     BranchChip(session: session, branch: branch)
                 }
+                if let environment = session.activeEnvironment {
+                    EnvironmentChip(session: session, environment: environment)
+                }
             }
         }
     }

@@ -41,6 +41,38 @@ struct PathMenu: View {
     }
 }
 
+struct EnvironmentMenu: View {
+    let session: TerminalSession
+    let environment: ActiveEnvironment
+    let close: () -> Void
+
+    var body: some View {
+        MenuSurface(width: 240) {
+            if session.phase == .ready {
+                MenuRow(title: "Deactivate", symbol: "xmark.circle", detail: environment.deactivateCommand) {
+                    session.submit(environment.deactivateCommand)
+                    close()
+                }
+                MenuDivider()
+            }
+            if !session.isRemote, environment.path.hasPrefix("/") {
+                MenuRow(title: "Open in Finder", symbol: "folder") {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: environment.path))
+                    close()
+                }
+            }
+            MenuRow(title: "Copy Path", symbol: "doc.on.doc") {
+                copyToPasteboard(environment.path)
+                close()
+            }
+            MenuRow(title: "Copy Name", symbol: "textformat") {
+                copyToPasteboard(environment.name)
+                close()
+            }
+        }
+    }
+}
+
 struct BranchMenu: View {
     let session: TerminalSession
     let close: () -> Void

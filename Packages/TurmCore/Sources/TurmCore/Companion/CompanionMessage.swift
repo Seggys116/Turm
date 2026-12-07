@@ -42,12 +42,15 @@ public nonisolated struct SessionSummary: Codable, Sendable, Equatable, Identifi
     public var spaceID: UUID?
     public var spaceName: String?
     public var spaceSymbol: String?
+    public var environment: ActiveEnvironment?
 
     public init(
         id: UUID, title: String, location: String, phase: CompanionPhase, activity: CompanionActivity = .inactive,
         remoteLabel: String? = nil, windowTitle: String? = nil, branch: String? = nil, directory: String? = nil,
-        program: RunningProgram? = nil, spaceID: UUID? = nil, spaceName: String? = nil, spaceSymbol: String? = nil
+        program: RunningProgram? = nil, spaceID: UUID? = nil, spaceName: String? = nil, spaceSymbol: String? = nil,
+        environment: ActiveEnvironment? = nil
     ) {
+        self.environment = environment
         self.program = program
         self.id = id
         self.title = title
@@ -65,7 +68,7 @@ public nonisolated struct SessionSummary: Codable, Sendable, Equatable, Identifi
 
     private enum CodingKeys: String, CodingKey {
         case id, title, location, phase, activity, remoteLabel, windowTitle, branch, directory, program
-        case spaceID, spaceName, spaceSymbol
+        case spaceID, spaceName, spaceSymbol, environment
     }
 
     public init(from decoder: Decoder) throws {
@@ -83,6 +86,7 @@ public nonisolated struct SessionSummary: Codable, Sendable, Equatable, Identifi
         spaceID = try container.decodeIfPresent(UUID.self, forKey: .spaceID)
         spaceName = try container.decodeIfPresent(String.self, forKey: .spaceName)
         spaceSymbol = try container.decodeIfPresent(String.self, forKey: .spaceSymbol)
+        environment = try container.decodeIfPresent(ActiveEnvironment.self, forKey: .environment)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -100,6 +104,7 @@ public nonisolated struct SessionSummary: Codable, Sendable, Equatable, Identifi
         try container.encodeIfPresent(spaceID, forKey: .spaceID)
         try container.encodeIfPresent(spaceName, forKey: .spaceName)
         try container.encodeIfPresent(spaceSymbol, forKey: .spaceSymbol)
+        try container.encodeIfPresent(environment, forKey: .environment)
     }
 }
 

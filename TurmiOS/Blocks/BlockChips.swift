@@ -130,6 +130,36 @@ struct BranchChip<Session: BlockSession>: View {
     }
 }
 
+struct EnvironmentChip<Session: BlockSession>: View {
+    let session: Session
+    let environment: ActiveEnvironment
+
+    var body: some View {
+        ChromeMenuTrigger(items: items) {
+            HStack(spacing: 4) {
+                Image(systemName: "shippingbox").imageScale(.small)
+                Text(environment.name).lineLimit(1).truncationMode(.middle)
+            }
+            .chipStyle()
+            .contentShape(Rectangle().inset(by: -6))
+        }
+        .accessibilityLabel("\(environment.kindLabel) \(environment.name)")
+    }
+
+    private func items() -> [ChromeMenuItem] {
+        var items: [ChromeMenuItem] = []
+        if session.phase == .ready, session.acceptsInput {
+            items.append(ChromeMenuItem(title: "Deactivate", systemImage: "xmark.circle") {
+                session.submit(environment.deactivateCommand)
+            })
+        }
+        let copyPath = ChromeMenuItem(title: "Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = environment.path }
+        items.append(items.isEmpty ? copyPath : copyPath.separatedFromPrevious())
+        items.append(ChromeMenuItem(title: "Copy Name", systemImage: "textformat") { UIPasteboard.general.string = environment.name })
+        return items
+    }
+}
+
 struct GitStatsChip: View {
     let git: CompanionGit
 

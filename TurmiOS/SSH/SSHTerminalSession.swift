@@ -673,6 +673,7 @@ extension SSHTerminalSession: BlockSession {
     var location: String { shell.location }
     var directory: String { shell.directory }
     var branch: String? { shell.git?.branch }
+    var activeEnvironment: ActiveEnvironment? { shell.environment }
     var remoteLabel: String? { nil }
     var supportsBranches: Bool { true }
 
