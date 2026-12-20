@@ -12,9 +12,9 @@ struct ShellLayout {
     var sidebarWidth: CGFloat
     var detailLeading: CGFloat
 
-    init(horizontal: UserInterfaceSizeClass?, width: CGFloat, fold: ClosedRange<CGFloat>? = nil) {
+    init(horizontal: UserInterfaceSizeClass?, width: CGFloat, fold: ClosedRange<CGFloat>? = nil, stacked: Bool = false) {
         let foldSplits = fold.map { $0.lowerBound >= 220 && width - $0.upperBound >= 280 } ?? false
-        split = horizontal == .regular || foldSplits
+        split = !stacked && (horizontal == .regular || foldSplits)
         guard split, width > 1 else {
             sidebarWidth = max(width, 1)
             detailLeading = 0
@@ -38,10 +38,18 @@ struct AdaptiveShell: View {
     @State private var preferredColumn = NavigationSplitViewColumn.sidebar
     @State private var width: CGFloat = 0
     @State private var fold: ClosedRange<CGFloat>?
+    @State private var tabletop = false
+
+    private var stacksColumns: Bool {
+        guard fold == nil else { return false }
+        return tabletop || (horizontal == .regular && width > 1 && width < Self.minimumSplitWidth)
+    }
+
+    private static let minimumSplitWidth: CGFloat = 720
     @State private var homePath: [HomeRoute] = []
 
     private var layout: ShellLayout {
-        ShellLayout(horizontal: horizontal, width: width, fold: fold)
+        ShellLayout(horizontal: horizontal, width: width, fold: fold, stacked: stacksColumns)
     }
 
     var body: some View {
@@ -60,18 +68,21 @@ struct AdaptiveShell: View {
         .environment(\.splitLayout, layout.split)
         .background { MacClosePrompt(macs: macs) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .background {
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { fold = ReservedArea.verticalFold(in: proxy) }
-                    .onChange(of: proxy.size) { _, _ in fold = ReservedArea.verticalFold(in: proxy) }
-            }
-        }
+        .onGeometryChange(for: Bool.self) { ReservedArea.horizontalFold(in: $0) != nil } action: { tabletop = $0 }
+        .onGeometryChange(for: ClosedRange<CGFloat>?.self) { ReservedArea.verticalFold(in: $0) } action: { fold = $0 }
         .onChange(of: homePath) { _, path in
             guard path.count >= 2, path[path.count - 1] == path[path.count - 2] else { return }
             homePath.removeLast()
         }
         .onChange(of: columnVisibility) { _, visibility in
+            if stacksColumns {
+                if visibility == .detailOnly {
+                    if workspace.compactColumn == .sidebar, workspace.selectedID != nil { workspace.compactColumn = .detail }
+                } else if workspace.compactColumn == .detail {
+                    show(.detail)
+                }
+                return
+            }
             guard layout.split else { return }
             switch visibility {
             case .detailOnly:
@@ -91,7 +102,9 @@ struct AdaptiveShell: View {
             }
         }
         .onChange(of: layout.split) { _, split in
-            if split {
+            if stacksColumns {
+                show(workspace.compactColumn)
+            } else if split {
                 revealColumns(workspace.sidebarHidden)
             } else {
                 if columnVisibility != .automatic { columnVisibility = .automatic }
@@ -134,6 +147,11 @@ struct AdaptiveShell: View {
 
     /// A column chosen before this view exists still has to be the one on screen.
     private func show(_ column: WorkspaceColumn) {
+        if stacksColumns {
+            let next: NavigationSplitViewVisibility = column == .sidebar ? .doubleColumn : .detailOnly
+            if columnVisibility != next { columnVisibility = next }
+            return
+        }
         guard !layout.split else {
             revealColumns(workspace.sidebarHidden)
             return

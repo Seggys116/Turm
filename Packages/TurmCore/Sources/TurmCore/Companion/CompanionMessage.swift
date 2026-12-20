@@ -185,6 +185,79 @@ public nonisolated enum CompanionDiffScope: Codable, Sendable, Equatable {
     case commit(String)
 }
 
+public nonisolated struct CompanionCompletion: Codable, Sendable, Equatable {
+    public var insert: String
+    public var display: String
+    public var detail: String?
+    public var symbol: String
+
+    public init(insert: String, display: String, detail: String? = nil, symbol: String) {
+        self.insert = insert
+        self.display = display
+        self.detail = detail
+        self.symbol = symbol
+    }
+}
+
+public nonisolated struct CompletionReply: Sendable, Equatable {
+    public var line: String
+    public var start: Int
+    public var end: Int
+    public var items: [CompanionCompletion]
+
+    public init(line: String, start: Int, end: Int, items: [CompanionCompletion]) {
+        self.line = line
+        self.start = start
+        self.end = end
+        self.items = items
+    }
+
+    private var bounds: Range<String.Index>? {
+        let units = line.utf16
+        guard start >= 0, start <= end, end <= units.count,
+              let lower = units.index(units.startIndex, offsetBy: start).samePosition(in: line),
+              let upper = units.index(units.startIndex, offsetBy: end).samePosition(in: line)
+        else { return nil }
+        return lower..<upper
+    }
+
+    public func applying(_ item: CompanionCompletion) -> (text: String, cursor: Int)? {
+        guard let bounds else { return nil }
+        var text = line
+        text.replaceSubrange(bounds, with: item.insert)
+        return (text, start + item.insert.utf16.count)
+    }
+
+    public var commonInsert: String? {
+        guard let bounds, let first = items.first?.insert else { return nil }
+        var shared = first
+        for item in items.dropFirst() {
+            shared = shared.commonPrefix(with: item.insert)
+            if shared.isEmpty { return nil }
+        }
+        let typed = line[bounds]
+        return shared.count > typed.count && shared.hasPrefix(typed) ? shared : nil
+    }
+}
+
+public nonisolated struct CompanionAction: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var title: String
+    public var symbol: String
+    public var command: String
+    public var group: String
+    public var featured: Bool
+
+    public init(id: String, title: String, symbol: String, command: String, group: String, featured: Bool) {
+        self.id = id
+        self.title = title
+        self.symbol = symbol
+        self.command = command
+        self.group = group
+        self.featured = featured
+    }
+}
+
 public nonisolated struct RemoteFileEntry: Codable, Sendable, Equatable {
     public var name: String
     public var isDirectory: Bool
@@ -243,6 +316,8 @@ public nonisolated enum CompanionMessage: Codable, Sendable, Equatable {
     case fileContents(id: UUID, path: String, data: Data, truncated: Bool)
     case writeFile(id: UUID, path: String, data: Data, overwrite: Bool)
     case cancelTransfer(id: UUID)
+    case complete(id: UUID, line: String, cursor: Int)
+    case listActions(id: UUID)
 
     case welcome(version: CompanionVersion, macName: String)
     case incompatible(version: CompanionVersion)
@@ -258,6 +333,8 @@ public nonisolated enum CompanionMessage: Codable, Sendable, Equatable {
     case phase(id: UUID, phase: CompanionPhase, directory: String)
     case title(id: UUID, text: String)
     case confirmClose(id: UUID, message: String)
+    case completions(id: UUID, line: String, cursor: Int, start: Int, end: Int, items: [CompanionCompletion])
+    case actions(id: UUID, items: [CompanionAction])
     case directoryShortcutInfo(path: String, existing: Shortcut?, draft: Shortcut)
     case commandShortcutInfo(command: String, existing: Shortcut?, draft: Shortcut)
     case shortcuts([Shortcut])
@@ -302,6 +379,8 @@ extension CompanionMessage {
         case fileContents
         case writeFile
         case cancelTransfer
+        case complete
+        case listActions
         case welcome
         case incompatible
         case addresses
@@ -316,6 +395,8 @@ extension CompanionMessage {
         case phase
         case title
         case confirmClose
+        case completions
+        case actions
         case directoryShortcutInfo
         case commandShortcutInfo
         case shortcuts
@@ -328,7 +409,7 @@ extension CompanionMessage {
         public var isEssential: Bool {
             switch self {
             case .hello, .ping, .listSessions, .attach, .detach, .submit, .input, .interrupt, .welcome, .incompatible, .pong, .sessions, .sessionChanged, .sessionClosed, .snapshot, .blockStarted, .output, .blockFinished, .phase, .ok, .error: true
-            case .pairBegin, .pairKey, .pairReveal, .pairDone, .pairConfirm, .resize, .create, .close, .directoryShortcut, .commandShortcut, .listShortcuts, .saveShortcut, .removeShortcut, .listBranches, .switchBranch, .revealInFinder, .diff, .diffResult, .listDirectory, .directoryListing, .readFile, .fileContents, .writeFile, .cancelTransfer, .title, .confirmClose, .directoryShortcutInfo, .commandShortcutInfo, .shortcuts, .branches, .branchSwitched, .addresses: false
+            case .pairBegin, .pairKey, .pairReveal, .pairDone, .pairConfirm, .resize, .create, .close, .directoryShortcut, .commandShortcut, .listShortcuts, .saveShortcut, .removeShortcut, .listBranches, .switchBranch, .revealInFinder, .diff, .diffResult, .listDirectory, .directoryListing, .readFile, .fileContents, .writeFile, .cancelTransfer, .complete, .listActions, .completions, .actions, .title, .confirmClose, .directoryShortcutInfo, .commandShortcutInfo, .shortcuts, .branches, .branchSwitched, .addresses: false
             }
         }
     }
@@ -367,6 +448,10 @@ extension CompanionMessage {
         case .fileContents: .fileContents
         case .writeFile: .writeFile
         case .cancelTransfer: .cancelTransfer
+        case .complete: .complete
+        case .listActions: .listActions
+        case .completions: .completions
+        case .actions: .actions
         case .welcome: .welcome
         case .incompatible: .incompatible
         case .addresses: .addresses

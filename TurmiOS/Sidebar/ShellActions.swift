@@ -71,6 +71,10 @@ struct SessionButtons: View {
 
     private var items: [ChromeMenuItem] {
         var items = [ChromeMenuItem(title: "New Session", systemImage: "plus") { workspace.showsHostPicker = true }]
+        if let blocks = tab as? any BlockSession, blocks.fullScreen == nil, (tab as? SSHTerminalSession)?.usesBlocks ?? true {
+            let id = tab.id
+            items.append(ChromeMenuItem(title: "Find in Session", systemImage: "magnifyingglass") { workspace.find.begin(id) })
+        }
         if let mac = tab as? MacSession {
             items.append(
                 ChromeMenuItem(title: mac.fitsDevice ? "Use Mac Size" : "Fit to This Device") {

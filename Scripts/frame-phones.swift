@@ -1,89 +1,114 @@
 import AppKit
 
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count == 4 else {
-    fputs("usage: frame-phones.swift sidebar.png running.png ssh.png ios.png\n", stderr)
+let checking = args.count == 2 && args[0] == "--check"
+guard args.count == 4 || checking else {
+    fputs("usage: frame-phones.swift ipad.png duo.png iphone.png ios.png (device hub window captures)\n", stderr)
+    fputs("       frame-phones.swift --check capture.png (exits 1 until the capture shows a device)\n", stderr)
     exit(1)
 }
 
-struct Shot {
-    let image: NSImage
-    let pixels: CGSize
+func fail(_ message: String) -> Never {
+    fputs(message + "\n", stderr)
+    exit(1)
 }
 
-func load(_ path: String) -> Shot {
+// flood fills the hub's backdrop away from the middle column's edges, leaving the device
+func cutOut(_ path: String) -> CGImage {
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-          let rep = NSBitmapImageRep(data: data) else {
-        fputs("Could not read \(path)\n", stderr)
-        exit(1)
+          let source = NSBitmapImageRep(data: data)?.cgImage else { fail("Could not read \(path)") }
+    let width = source.width, height = source.height
+    let area = (x: Int(Double(width) * 0.2), y: Int(Double(height) * 0.075),
+                right: Int(Double(width) * 0.78), bottom: Int(Double(height) * 0.925))
+    let columns = area.right - area.x, rows = area.bottom - area.y
+    var pixels = [UInt8](repeating: 0, count: columns * rows * 4)
+    guard let context = CGContext(data: &pixels, width: columns, height: rows, bitsPerComponent: 8,
+                                  bytesPerRow: columns * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { fail("Could not read \(path)") }
+    context.draw(source, in: CGRect(x: -area.x, y: -(height - area.bottom), width: width, height: height))
+
+    let corner = 0
+    let backdrop = (Int(pixels[corner]), Int(pixels[corner + 1]), Int(pixels[corner + 2]))
+    func isBackdrop(_ index: Int) -> Bool {
+        let offset = index * 4
+        return abs(Int(pixels[offset]) - backdrop.0) + abs(Int(pixels[offset + 1]) - backdrop.1)
+            + abs(Int(pixels[offset + 2]) - backdrop.2) < 24
     }
-    let image = NSImage(size: NSSize(width: rep.pixelsWide, height: rep.pixelsHigh))
-    image.addRepresentation(rep)
-    return Shot(image: image, pixels: CGSize(width: rep.pixelsWide, height: rep.pixelsHigh))
+    var cleared = [Bool](repeating: false, count: columns * rows)
+    var stack: [Int] = []
+    for x in 0..<columns { stack += [x, (rows - 1) * columns + x] }
+    for y in 0..<rows { stack += [y * columns, y * columns + columns - 1] }
+    while let index = stack.popLast() {
+        guard !cleared[index], isBackdrop(index) else { continue }
+        cleared[index] = true
+        let x = index % columns, y = index / columns
+        if x > 0 { stack.append(index - 1) }
+        if x < columns - 1 { stack.append(index + 1) }
+        if y > 0 { stack.append(index - columns) }
+        if y < rows - 1 { stack.append(index + columns) }
+    }
+
+    var bounds = (minX: columns, minY: rows, maxX: -1, maxY: -1)
+    for index in 0..<cleared.count {
+        if cleared[index] {
+            pixels.replaceSubrange(index * 4..<index * 4 + 4, with: [0, 0, 0, 0])
+        } else {
+            let x = index % columns, y = index / columns
+            bounds = (min(bounds.minX, x), min(bounds.minY, y), max(bounds.maxX, x), max(bounds.maxY, y))
+        }
+    }
+    guard bounds.maxX > bounds.minX, let image = context.makeImage(),
+          let device = image.cropping(to: CGRect(x: bounds.minX, y: bounds.minY,
+                                                 width: bounds.maxX - bounds.minX + 1, height: bounds.maxY - bounds.minY + 1))
+    else { fail("No device found in \(path)") }
+    return device
 }
 
-let shots = args.dropLast().map(load)
-let canvas = NSSize(width: 2560, height: 1600)
-let phone = NSSize(width: 635, height: 1380)
-let radius: CGFloat = 66
-let frames = [
-    NSRect(x: 178, y: 110, width: phone.width, height: phone.height),
-    NSRect(x: 962, y: 110, width: phone.width, height: phone.height),
-    NSRect(x: 1747, y: 110, width: phone.width, height: phone.height),
+if checking {
+    _ = cutOut(args[1])
+    exit(0)
+}
+
+let devices = args.dropLast().map(cutOut)
+let canvas = CGSize(width: 2400, height: 1520)
+
+enum Fit { case height(CGFloat), width(CGFloat) }
+let layout: [(origin: CGPoint, fit: Fit)] = [
+    (CGPoint(x: 686, y: 60), .height(1340)),
+    (CGPoint(x: 130, y: 686), .width(936)),
+    (CGPoint(x: 1696, y: 190), .height(1230)),
 ]
 
-guard let bitmap = NSBitmapImageRep(
-    bitmapDataPlanes: nil,
-    pixelsWide: Int(canvas.width),
-    pixelsHigh: Int(canvas.height),
-    bitsPerSample: 8,
-    samplesPerPixel: 4,
-    hasAlpha: true,
-    isPlanar: false,
-    colorSpaceName: .deviceRGB,
-    bytesPerRow: 0,
-    bitsPerPixel: 0
-) else {
-    fputs("Could not allocate the composite\n", stderr)
-    exit(1)
-}
-bitmap.size = canvas
+guard let context = CGContext(data: nil, width: Int(canvas.width), height: Int(canvas.height), bitsPerComponent: 8,
+                              bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { fail("Could not draw the composite") }
+context.interpolationQuality = .high
+let card = CGPath(roundedRect: CGRect(origin: .zero, size: canvas), cornerWidth: 48, cornerHeight: 48, transform: nil)
+context.addPath(card)
+context.clip()
+context.setFillColor(CGColor(srgbRed: 14 / 255, green: 14 / 255, blue: 16 / 255, alpha: 1))
+context.fill(CGRect(origin: .zero, size: canvas))
 
-NSGraphicsContext.saveGraphicsState()
-guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
-    fputs("Could not draw the composite\n", stderr)
-    exit(1)
-}
-NSGraphicsContext.current = context
-context.imageInterpolation = .high
-NSColor.clear.setFill()
-NSRect(origin: .zero, size: canvas).fill()
-
-for (shot, frame) in zip(shots, frames) {
-    let aspect = shot.pixels.width / shot.pixels.height
-    let fitted: NSRect
-    if aspect > frame.width / frame.height {
-        let width = frame.height * aspect
-        fitted = NSRect(x: frame.midX - width / 2, y: frame.minY, width: width, height: frame.height)
-    } else {
-        let height = frame.width / aspect
-        fitted = NSRect(x: frame.minX, y: frame.midY - height / 2, width: frame.width, height: height)
+for (device, place) in zip(devices, layout) {
+    let aspect = CGFloat(device.width) / CGFloat(device.height)
+    let size: CGSize
+    switch place.fit {
+    case .height(let height): size = CGSize(width: height * aspect, height: height)
+    case .width(let width): size = CGSize(width: width, height: width / aspect)
     }
-    context.saveGraphicsState()
-    NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius).addClip()
-    shot.image.draw(in: fitted, from: .zero, operation: .copy, fraction: 1)
-    context.restoreGraphicsState()
+    let rect = CGRect(x: place.origin.x, y: canvas.height - place.origin.y - size.height, width: size.width, height: size.height)
+    context.saveGState()
+    context.setShadow(offset: CGSize(width: 0, height: -36), blur: 56, color: CGColor(gray: 0, alpha: 0.7))
+    context.draw(device, in: rect)
+    context.restoreGState()
 }
 
-NSGraphicsContext.restoreGraphicsState()
-
-guard let png = bitmap.representation(using: .png, properties: [:]) else {
-    fputs("Could not encode the composite\n", stderr)
-    exit(1)
+guard let composite = context.makeImage(),
+      let png = NSBitmapImageRep(cgImage: composite).representation(using: .png, properties: [:]) else {
+    fail("Could not encode the composite")
 }
 do {
     try png.write(to: URL(fileURLWithPath: args[3]))
 } catch {
-    fputs("Could not write \(args[3]): \(error)\n", stderr)
-    exit(1)
+    fail("Could not write \(args[3]): \(error)")
 }

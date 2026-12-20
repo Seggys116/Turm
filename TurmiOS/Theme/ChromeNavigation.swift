@@ -18,15 +18,26 @@ struct ChromeIconLabel: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(prominent ? Chrome.onAccent : tint)
-            .frame(width: 34, height: 34)
-            .background(prominent ? Chrome.accent : Chrome.chipFill, in: RoundedRectangle(cornerRadius: Chrome.Radius.chip))
-            .overlay(RoundedRectangle(cornerRadius: Chrome.Radius.chip).stroke(prominent ? Color.clear : Chrome.chipStroke, lineWidth: 1))
-            .opacity(isEnabled ? 1 : 0.4)
-            .frame(minWidth: Chrome.Metrics.target, minHeight: Chrome.Metrics.target)
-            .contentShape(Rectangle())
+        if #available(iOS 26.0, *) {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(prominent ? Chrome.onAccent : tint)
+                .frame(width: 38, height: 38)
+                .chromeGlass(in: Circle(), tint: prominent ? Chrome.accent : nil, interactive: true)
+                .opacity(isEnabled ? 1 : 0.4)
+                .frame(minWidth: Chrome.Metrics.target, minHeight: Chrome.Metrics.target)
+                .contentShape(Rectangle())
+        } else {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(prominent ? Chrome.onAccent : tint)
+                .frame(width: 34, height: 34)
+                .background(prominent ? Chrome.accent : Chrome.chipFill, in: RoundedRectangle(cornerRadius: Chrome.Radius.chip))
+                .overlay(RoundedRectangle(cornerRadius: Chrome.Radius.chip).stroke(prominent ? Color.clear : Chrome.chipStroke, lineWidth: 1))
+                .opacity(isEnabled ? 1 : 0.4)
+                .frame(minWidth: Chrome.Metrics.target, minHeight: Chrome.Metrics.target)
+                .contentShape(Rectangle())
+        }
     }
 }
 

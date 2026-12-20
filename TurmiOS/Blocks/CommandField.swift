@@ -1,4 +1,5 @@
 import SwiftUI
+import TurmCore
 import UIKit
 
 final class CommandUITextField: UITextField {
@@ -15,13 +16,81 @@ final class CommandUITextField: UITextField {
 
     override var hasText: Bool { running || super.hasText }
 
+    var onAcceptSuggestion: (() -> Void)?
+    var onTab: (() -> Void)?
+
+    var suggestion: String? {
+        didSet { if suggestion != oldValue { setNeedsLayout() } }
+    }
+
+    private let ghost: UILabel = {
+        let label = UILabel()
+        label.textColor = BlockTheme.ghost
+        label.lineBreakMode = .byClipping
+        label.isUserInteractionEnabled = false
+        label.isAccessibilityElement = false
+        label.isHidden = true
+        return label
+    }()
+
+    override var selectedTextRange: UITextRange? {
+        didSet { setNeedsLayout() }
+    }
+
+    private var ghostText: String? {
+        guard !running, let suggestion, markedTextRange == nil,
+              let range = selectedTextRange, range.isEmpty, range.end == endOfDocument
+        else { return nil }
+        return InputAssist.remainder(of: suggestion, after: text ?? "")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if ghost.superview == nil { addSubview(ghost) }
+        guard let rest = ghostText else {
+            ghost.isHidden = true
+            return
+        }
+        let caret = caretRect(for: endOfDocument)
+        let room = bounds.width - caret.maxX
+        guard room > 4 else {
+            ghost.isHidden = true
+            return
+        }
+        ghost.font = font
+        ghost.text = rest
+        ghost.frame = CGRect(x: caret.maxX, y: caret.minY, width: room, height: caret.height)
+        ghost.isHidden = false
+    }
+
     override var keyCommands: [UIKeyCommand]? {
         guard !running else { return [] }
         let older = UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(recallOlder))
         let newer = UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: [], action: #selector(recallNewer))
         older.wantsPriorityOverSystemBehavior = true
         newer.wantsPriorityOverSystemBehavior = true
-        return [older, newer]
+        let tab = UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tabPressed))
+        tab.wantsPriorityOverSystemBehavior = true
+        return [older, newer, tab]
+    }
+
+    // the grey suggestion takes tab first, as on the mac; otherwise tab asks for completions
+    @objc private func tabPressed() {
+        if ghostText != nil {
+            onAcceptSuggestion?()
+        } else {
+            onTab?()
+        }
+    }
+
+    var cursorOffset: Int {
+        guard let range = selectedTextRange else { return (text ?? "").utf16.count }
+        return offset(from: beginningOfDocument, to: range.start)
+    }
+
+    func placeCursor(at offset: Int) {
+        guard let target = position(from: beginningOfDocument, offset: offset) else { return }
+        place(at: target)
     }
 
     @objc private func recallOlder() {
@@ -99,6 +168,7 @@ final class CommandUITextField: UITextField {
             deleteBackward()
             sendActions(for: .editingChanged)
         case [0x0D], [0x0A]: onSubmit?()
+        case [0x09]: tabPressed()
         case [0x03], [0x15]: clear()
         default:
             if let typed = String(data: data, encoding: .utf8), !data.isEmpty, data.allSatisfy({ $0 >= 0x20 && $0 != 0x7F }) {
@@ -131,6 +201,13 @@ final class CommandFieldFocus {
     func activate() {
         _ = field?.becomeFirstResponder()
     }
+
+    var cursor: Int? { field?.cursorOffset }
+
+    // after the text binding has reached the field, so the new text is the one measured
+    func placeCursor(at offset: Int) {
+        DispatchQueue.main.async { [weak self] in self?.field?.placeCursor(at: offset) }
+    }
 }
 
 struct CommandField: UIViewRepresentable {
@@ -142,6 +219,9 @@ struct CommandField: UIViewRepresentable {
     let onRecall: (Int) -> Void
     let onBytes: (Data) -> Void
     let kittyFlags: () -> Int
+    var suggestion: String? = nil
+    var onAcceptSuggestion: (() -> Void)? = nil
+    var onTab: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -194,7 +274,11 @@ struct CommandField: UIViewRepresentable {
         field.onBytes = onBytes
         field.kittyFlags = kittyFlags
         field.running = running
+        field.onAcceptSuggestion = onAcceptSuggestion
+        field.onTab = onTab
         if field.text != text { field.text = text }
+        field.suggestion = suggestion
+        field.setNeedsLayout()
         let font = BlockStyle.font(style: 0, size: fontSize)
         if field.font != font { field.font = font }
         field.attributedPlaceholder = NSAttributedString(

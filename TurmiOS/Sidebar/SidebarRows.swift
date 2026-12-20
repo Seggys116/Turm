@@ -31,7 +31,7 @@ struct MacRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            dot
+            dot.frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
                 Text(mac.name)
                     .font(Chrome.Typeface.body)
@@ -54,7 +54,7 @@ struct HostRow: View {
     var body: some View {
         HStack(spacing: 10) {
             StatusDot(color: connected ? Chrome.success : Chrome.secondaryText, filled: connected)
-                .frame(width: 14)
+                .frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
                 Text(host.token)
                     .font(Chrome.Typeface.monoBody)
@@ -76,6 +76,7 @@ struct SessionRow: View {
     var body: some View {
         HStack(spacing: 10) {
             TabStatusMark(tab: tab)
+                .frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
                 Text(tab.title)
                     .font(Chrome.Typeface.monoBody)

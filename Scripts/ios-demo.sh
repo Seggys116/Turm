@@ -14,83 +14,101 @@ if [ -z "${SKIP_BUILD:-}" ]; then
 fi
 app=$derived/Build/Products/Debug-iphonesimulator/TurmiOS.app
 
-udid=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
-data = json.load(sys.stdin)
-booted = None
-best = None
-for runtime, devices in data.get("devices", {}).items():
-    if "iOS" not in runtime:
-        continue
-    for device in devices:
-        if not device.get("isAvailable", True):
-            continue
-        name = device.get("name", "")
-        if "iPhone" not in name:
-            continue
-        score = 0
-        if "Pro" in name and "Max" not in name:
-            score += 5
-        elif "Pro Max" in name:
-            score += 3
-        rank = (score, runtime, name)
-        if device.get("state") == "Booted" and (booted is None or rank > booted[0]):
-            booted = (rank, device["udid"])
-        if best is None or rank > best[0]:
-            best = (rank, device["udid"])
-chosen = booted or best
-if not chosen:
-    sys.exit("No iPhone simulator is available")
-print(chosen[1])
-')
-echo "Using simulator $udid"
-
-if ! xcrun simctl list devices | grep "$udid" | grep -q Booted; then
-  xcrun simctl boot "$udid"
-  xcrun simctl bootstatus "$udid" -b
-fi
-
-xcrun simctl ui "$udid" appearance dark
-xcrun simctl status_bar "$udid" override \
-  --time "9:41" \
-  --dataNetwork wifi \
-  --wifiMode active \
-  --wifiBars 3 \
-  --cellularMode active \
-  --cellularBars 4 \
-  --batteryState charged \
-  --batteryLevel 100
-
-xcrun simctl install "$udid" "$app"
+hub_app=/Applications/Xcode.app/Contents/Applications/DeviceHub.app
+[ -d "$hub_app" ] || hub_app=$(xcode-select -p)/../Applications/DeviceHub.app
+[ -d "$hub_app" ] || { echo "Device Hub was not found in the selected Xcode" >&2; exit 1; }
 
 shots=$(mktemp -d)
 trap 'rm -rf "$shots"' EXIT
+swiftc -O Scripts/device-hub.swift -o "$shots/device-hub"
+swiftc -O Scripts/frame-phones.swift -o "$shots/frame-phones"
+hub=$shots/device-hub
+frame=$shots/frame-phones
+open -g "$hub_app"
 
-capture() {
-  local screen=$1 name=$2
-  local container
+simulator() {
+  local name=$1 type=$2 udid
+  udid=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+name = sys.argv[1]
+for devices in json.load(sys.stdin).get("devices", {}).values():
+    for device in devices:
+        if device.get("name") == name:
+            print(device["udid"])
+            sys.exit()
+' "$name")
+  [ -n "$udid" ] || udid=$(xcrun simctl create "$name" "$type")
+  echo "$udid"
+}
+
+ready() {
+  local udid=$1 container
+  for _ in $(seq 1 80); do
+    container=$(xcrun simctl get_app_container "$udid" "$bundle" data 2>/dev/null || true)
+    if [ -n "$container" ] && [ -f "$container/Documents/demo-ready" ]; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  return 1
+}
+
+launch() {
+  local udid=$1 screen=$2 container
   container=$(xcrun simctl get_app_container "$udid" "$bundle" data 2>/dev/null || true)
   if [ -n "$container" ]; then
     rm -f "$container/Documents/demo-ready"
   fi
   xcrun simctl launch --terminate-running-process "$udid" "$bundle" -TurmDemoScreen "$screen" >/dev/null
-  local ready=0
-  for _ in $(seq 1 80); do
-    container=$(xcrun simctl get_app_container "$udid" "$bundle" data 2>/dev/null || true)
-    if [ -n "$container" ] && [ -f "$container/Documents/demo-ready" ]; then
-      ready=1
-      break
-    fi
-    sleep 0.25
-  done
-  [ "$ready" = 1 ] || { echo "The $screen demo never settled" >&2; exit 1; }
-  xcrun simctl io "$udid" screenshot "$shots/$name.png"
-  echo "Saved $shots/$name.png"
+  ready "$udid" || { echo "The $screen demo never settled" >&2; exit 1; }
 }
 
-capture sidebar sidebar
-capture running running
-capture ssh ssh
+capture() {
+  local name=$1 type=$2 screen=$3 posture=$4 file=$5 udid
+  udid=$(simulator "$name" "$type")
+  echo "Using $name ($udid)"
+  xcrun simctl boot "$udid" 2>/dev/null || true
+  xcrun simctl bootstatus "$udid" -b >/dev/null
+  xcrun simctl ui "$udid" appearance dark
+  xcrun simctl status_bar "$udid" override \
+    --time "9:41" \
+    --dataNetwork wifi \
+    --wifiMode active \
+    --wifiBars 3 \
+    --cellularMode active \
+    --cellularBars 4 \
+    --batteryState charged \
+    --batteryLevel 100
+  xcrun simctl install "$udid" "$app"
+  "$hub" show "$name"
+  sleep 3
+  if [ -n "$posture" ]; then
+    "$hub" press "$posture"
+    sleep 4
+    # the inner screen stays dark after unfolding until the device goes home once
+    "$hub" press Home
+    sleep 2
+  fi
+  launch "$udid" "$screen"
+  local shown=0 window
+  sleep 3
+  for _ in $(seq 1 15); do
+    sleep 2
+    window=$("$hub" window "$name" 2>/dev/null) || continue
+    screencapture -x -o -l"$window" "$shots/$file" || continue
+    if "$frame" --check "$shots/$file" 2>/dev/null; then
+      shown=1
+      break
+    fi
+  done
+  [ "$shown" = 1 ] || { echo "Device Hub never showed $name" >&2; exit 1; }
+  xcrun simctl shutdown "$udid"
+  echo "Saved $shots/$file"
+}
 
-swift Scripts/frame-phones.swift "$shots/sidebar.png" "$shots/running.png" "$shots/ssh.png" "$out/ios.png"
+capture "Turm README iPad" com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB session "" ipad.png
+capture "Turm README Duo" com.apple.CoreSimulator.SimDeviceType.iPhone-Duo session "Partially Open" duo.png
+capture "Turm README iPhone" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro ssh "" iphone.png
+
+"$frame" "$shots/ipad.png" "$shots/duo.png" "$shots/iphone.png" "$out/ios.png"
 echo "Saved $out/ios.png"

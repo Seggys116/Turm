@@ -140,6 +140,12 @@ final class CompanionBridge {
             writeFile(id: id, path: path, data: data, overwrite: overwrite, for: peer)
         case .diff(let id, let scope):
             diff(id: id, scope: scope, for: peer)
+        case .complete(let id, let line, let cursor):
+            guard let session = entries[id]?.session else { return notFound(peer) }
+            complete(line: line, cursor: cursor, in: session, for: peer)
+        case .listActions(let id):
+            guard let session = entries[id]?.session else { return notFound(peer) }
+            peer.send(.actions(id: id, items: Self.actions(of: session)))
         case .cancelTransfer(_):
             peer.send(.ok(request: "cancelTransfer"))
         default:
@@ -219,6 +225,66 @@ final class CompanionBridge {
             }
             let failure = await session.switchBranch(to: name)
             peer.send(.branchSwitched(id: session.id, name: name, failure: failure))
+        }
+    }
+
+    static let maxCompletions = 60
+
+    // the same order as tab on the mac: the user's own shell first, then turm's sources for what the shell cannot know
+    private func complete(line: String, cursor offset: Int, in session: TerminalSession, for peer: CompanionPeer) {
+        guard line.utf8.count <= Self.maxText, !line.contains("\0"), offset >= 0, offset <= line.utf16.count,
+              let cursor = line.utf16.index(line.utf16.startIndex, offsetBy: offset).samePosition(in: line)
+        else { return malformed(peer) }
+        let id = session.id
+        let directory = session.directory
+        let history = session.suggestionHistory.entries
+        let remote = session.isRemote
+        let env: CompletionEnvironment = remote
+            ? RemoteCompletionEnvironment(base: SystemCompletionEnvironment.shared, channel: session.remoteChannel)
+            : SystemCompletionEnvironment.shared
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                var found: CompletionResult?
+                if !remote, !CommandCompleter.isTurmFeature(line: line, cursor: cursor, directory: directory, environment: env) {
+                    found = await ShellCompletionService.shared.complete(
+                        line: line, cursor: cursor, directory: directory, timeout: .milliseconds(1500)
+                    )
+                }
+                return found ?? CommandCompleter.complete(line: line, cursor: cursor, directory: directory, history: history, environment: env)
+            }.value
+            guard let result else {
+                peer.send(.completions(id: id, line: line, cursor: offset, start: offset, end: offset, items: []))
+                return
+            }
+            let range = NSRange(result.range, in: line)
+            let items = result.items.prefix(Self.maxCompletions).map {
+                CompanionCompletion(insert: $0.accepted, display: $0.display, detail: $0.detail ?? $0.kind.label, symbol: $0.kind.symbol)
+            }
+            peer.send(.completions(
+                id: id, line: line, cursor: offset, start: range.location, end: range.location + range.length, items: Array(items)
+            ))
+        }
+    }
+
+    // the bar's own actions first, in its order, then the rest of the project's
+    static func actions(of session: TerminalSession) -> [CompanionAction] {
+        let project = session.project
+        let bar = ResolvedBar.resolve(project, preferences: .current)
+        var featured: [String] = []
+        for group in bar.groups {
+            for entry in group.entries {
+                if case .action(let action) = entry, !featured.contains(action.id) { featured.append(action.id) }
+            }
+        }
+        let titles = Dictionary(bar.groups.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        let ordered = featured.compactMap { id in project.actions.first { $0.id == id } }
+            + project.actions.filter { !featured.contains($0.id) }
+        return ordered.map { action in
+            CompanionAction(
+                id: action.id, title: action.title, symbol: bar.symbol(for: action),
+                command: project.commandLine(for: action, selection: session.variantChoices, from: session.directory),
+                group: titles[action.ecosystem] ?? action.ecosystem, featured: featured.contains(action.id)
+            )
         }
     }
 

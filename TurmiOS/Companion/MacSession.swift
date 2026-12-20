@@ -110,6 +110,21 @@ final class MacSession: TerminalTab, BlockSession {
         return try await connection.branches(of: id)
     }
 
+    func diff(scope: CompanionDiffScope) async throws -> (text: String, truncated: Bool) {
+        guard let connection else { throw MacRequestError(text: "Not connected to \(macName).") }
+        return try await connection.diff(of: id, scope: scope)
+    }
+
+    func complete(line: String, cursor: Int) async throws -> CompletionReply {
+        guard let connection else { throw MacRequestError(text: "Not connected to \(macName).") }
+        return try await connection.complete(in: id, line: line, cursor: cursor)
+    }
+
+    func actions() async throws -> [CompanionAction] {
+        guard let connection else { throw MacRequestError(text: "Not connected to \(macName).") }
+        return try await connection.actions(of: id)
+    }
+
     func switchBranch(to name: String) async throws -> String? {
         guard let connection else { throw MacRequestError(text: "Not connected to \(macName).") }
         return try await connection.switchBranch(of: id, to: name)
@@ -157,6 +172,9 @@ final class MacSession: TerminalTab, BlockSession {
     var acceptsInput: Bool { link == .connected && !hasEnded }
     var supportsShortcuts: Bool { true }
     var supportsBranches: Bool { true }
+    var supportsDiff: Bool { connection?.supports(.diff) ?? false }
+    var supportsCompletion: Bool { connection?.supports(.complete) ?? false }
+    var supportsActions: Bool { connection?.supports(.listActions) ?? false }
     var revealTitle: String? { "Reveal in Finder on Mac" }
 
     var banner: BlockSessionBanner? {

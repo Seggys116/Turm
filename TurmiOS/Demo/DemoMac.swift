@@ -17,7 +17,13 @@ final class DemoMac {
     private var shells: [UUID: Shell] = [:]
     private var order: [UUID] = []
     private var fresh: Set<UUID> = []
-    private var shortcuts: [Shortcut] = []
+    private var shortcuts: [Shortcut] = [
+        Shortcut(kind: .directory, key: "turm", name: "Turm", value: DemoFixtures.home + "/Projects/turm"),
+        Shortcut(kind: .directory, key: "api", name: "API", value: DemoFixtures.home + "/Projects/api"),
+        Shortcut(kind: .command, key: "test", name: "Parser tests", value: "swift test --filter ShellStreamParserTests"),
+        Shortcut(kind: .command, key: "tail", name: "Follow the API log", value: "tail -f logs/api.log"),
+        Shortcut(kind: .file, key: "plan", name: "Plan", value: DemoFixtures.home + "/Projects/turm/PLAN.md"),
+    ]
     private let deliver: (CompanionMessage) -> Void
 
     init(shells list: [DemoShell], deliver: @escaping (CompanionMessage) -> Void) {
@@ -83,6 +89,16 @@ final class DemoMac {
             reply([.commandShortcutInfo(command: command, existing: existing, draft: draft)])
         case .revealInFinder:
             reply([.ok(request: "revealInFinder")])
+        case .complete(let id, let line, let cursor):
+            guard let machine = shells[id]?.machine else { return }
+            let found = machine.completions(line: line, cursor: cursor)
+            reply([.completions(id: id, line: line, cursor: cursor, start: found.start, end: found.end, items: found.items)])
+        case .listActions(let id):
+            guard let machine = shells[id]?.machine else { return }
+            reply([.actions(id: id, items: machine.actions())])
+        case .diff(let id, let scope):
+            let text = shells[id]?.machine.currentGit?.files == 0 ? "" : DemoFixtures.diff(scope)
+            reply([.diffResult(id: id, text: text, truncated: false)])
         default:
             break
         }
@@ -129,7 +145,7 @@ final class DemoMac {
             id: id, blockID: block, command: command, location: machine.location, directory: machine.directory,
             git: machine.currentGit, host: nil
         )
-        let result = machine.run(command)
+        let result = machine.run(Shortcuts.expand(command, in: shortcuts, quote: RemoteGit.quote) ?? command)
         var messages = [started]
         if !result.output.isEmpty {
             messages.append(.output(id: id, blockID: block, bytes: Data(result.output.joined(separator: "\r\n").utf8)))

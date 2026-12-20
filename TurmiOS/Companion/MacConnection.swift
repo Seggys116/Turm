@@ -418,6 +418,12 @@ final class MacConnection: Identifiable {
             complete("branches:\(id)", with: message)
         case .branchSwitched(let id, _, _):
             complete("switch:\(id)", with: message)
+        case .diffResult(let id, _, _):
+            complete("diff:\(id)", with: message)
+        case .completions(let id, let line, let cursor, _, _, _):
+            complete(Self.completionKey(id, line, cursor), with: message)
+        case .actions(let id, _):
+            complete("actions:\(id)", with: message)
         case .directoryListing(let id, _, _):
             complete("list:\(id)", with: message)
         case .fileContents(let id, _, _, _):
@@ -501,6 +507,32 @@ final class MacConnection: Identifiable {
         return (names, current)
     }
 
+    func diff(of id: UUID, scope: CompanionDiffScope) async throws -> (text: String, truncated: Bool) {
+        let reply = try await perform(.diff(id: id, scope: scope), key: "diff:\(id)", timeout: .seconds(30))
+        guard case .diffResult(_, let text, let truncated) = reply else { throw MacRequestError(text: "Unexpected reply.") }
+        return (text, truncated)
+    }
+
+    func complete(in id: UUID, line: String, cursor: Int) async throws -> CompletionReply {
+        let key = Self.completionKey(id, line, cursor)
+        let reply = try await perform(.complete(id: id, line: line, cursor: cursor), key: key, timeout: .seconds(5))
+        guard case .completions(_, let answered, let at, let start, let end, let items) = reply, answered == line, at == cursor else {
+            throw MacRequestError(text: "Unexpected reply.")
+        }
+        return CompletionReply(line: line, start: start, end: end, items: items)
+    }
+
+    // each line and cursor waits on its own answer, so a slow reply to an older tab never lands on a newer line
+    private static func completionKey(_ id: UUID, _ line: String, _ cursor: Int) -> String {
+        "complete:\(id):\(cursor):\(line)"
+    }
+
+    func actions(of id: UUID) async throws -> [CompanionAction] {
+        let reply = try await perform(.listActions(id: id), key: "actions:\(id)")
+        guard case .actions(_, let items) = reply else { throw MacRequestError(text: "Unexpected reply.") }
+        return items
+    }
+
     func switchBranch(of id: UUID, to name: String) async throws -> String? {
         let reply = try await perform(.switchBranch(id: id, name: name), key: "switch:\(id)")
         guard case .branchSwitched(_, _, let failure) = reply else { throw MacRequestError(text: "Unexpected reply.") }
@@ -563,6 +595,7 @@ extension MacConnection {
         DemoMac.shared = DemoMac(shells: list) { [weak self] message in self?.handle(message) }
         state = .connected
         sessions = list.map(\.summary)
+        send(.listShortcuts)
     }
 
     func deliverDemo(_ message: CompanionMessage) {

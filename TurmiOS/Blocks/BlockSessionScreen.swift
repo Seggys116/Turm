@@ -4,6 +4,14 @@ import TurmCore
 struct BlockSessionScreen<Session: BlockSession>: View {
     @Bindable var session: Session
     private let preferences = TerminalPreferences.shared
+    @State private var fold: ClosedRange<CGFloat>?
+    @State private var height: CGFloat = 0
+    @Environment(\.blockFind) private var find
+
+    private var finding: Bool {
+        guard let find, let id = (session as? any TerminalTab)?.id else { return false }
+        return find.sessionID == id
+    }
 
     var body: some View {
         content
@@ -26,16 +34,34 @@ struct BlockSessionScreen<Session: BlockSession>: View {
     private var content: some View {
         if let surface = session.fullScreen {
             TerminalRepresentable(surface: surface, fontSize: preferences.fontSize)
+        } else if let fold = tabletopFold {
+            VStack(spacing: 0) {
+                MacBlockList(session: session, fontSize: preferences.fontSize)
+                    .frame(height: fold.lowerBound)
+                Color.clear.frame(height: fold.upperBound - fold.lowerBound)
+                TabletopDeck(session: session, fontSize: preferences.fontSize)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+            .ignoresSafeArea(.keyboard)
+            .measuringFold(into: $fold, height: $height)
         } else {
             MacBlockList(session: session, fontSize: preferences.fontSize)
                 .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+                .measuringFold(into: $fold, height: $height)
         }
+    }
+
+    // only when both halves have room: a slim band near an edge is not a stand to work on
+    private var tabletopFold: ClosedRange<CGFloat>? {
+        guard session.acceptsInput, let fold, fold.lowerBound >= 180, height - fold.upperBound >= 180 else { return nil }
+        return fold
     }
 
     @ViewBuilder
     private var bottomBar: some View {
-        if session.acceptsInput {
+        if session.acceptsInput, !finding {
             MacInputBar(session: session, fontSize: preferences.fontSize)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
@@ -73,5 +99,12 @@ struct BlockSessionScreen<Session: BlockSession>: View {
 
     private var filesPresented: Binding<Bool> {
         Binding(get: { session.files != nil }, set: { if !$0 { session.files = nil } })
+    }
+}
+
+private extension View {
+    func measuringFold(into fold: Binding<ClosedRange<CGFloat>?>, height: Binding<CGFloat>) -> some View {
+        onGeometryChange(for: ClosedRange<CGFloat>?.self) { ReservedArea.horizontalFold(in: $0) } action: { fold.wrappedValue = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height.wrappedValue = $0 }
     }
 }

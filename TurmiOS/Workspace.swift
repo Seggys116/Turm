@@ -38,6 +38,7 @@ final class Workspace {
     var selectedID: UUID?
     var compactColumn = WorkspaceColumn.sidebar
     var sidebarHidden = false
+    var sidebarBarCentre: CGFloat?
     private(set) var spaceList: [PhoneSpaceInfo]
     private(set) var activeSpaceID: UUID
     private var parked: [UUID: ParkedPhoneSpace] = [:]
@@ -45,6 +46,7 @@ final class Workspace {
     var showsHostPicker = false
     var showsPairing = false
     var editingHost: SSHHost?
+    let find = BlockFind()
 
     var selected: (any TerminalTab)? {
         sessions.first { $0.id == selectedID }

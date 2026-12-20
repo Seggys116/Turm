@@ -11,12 +11,29 @@ struct MacBlockList<Session: BlockSession>: View {
     @State private var follow = BottomFollow()
     @State private var userScrolling = false
     @State private var area = CGSize.zero
+    @Environment(\.blockFind) private var find
+
+    private var finding: Bool {
+        guard let find, let id = (session as? any TerminalTab)?.id else { return false }
+        return find.sessionID == id
+    }
+
+    private var matches: [UUID] {
+        guard finding, let find else { return [] }
+        return BlockFind.matches(session.blocks, query: find.query)
+    }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                let matches = matches
+                let current = matches.isEmpty ? nil : matches[min(find?.current ?? 0, matches.count - 1)]
                 ForEach(session.blocks) { block in
-                    MacBlockRow(block: block, session: session, fontSize: fontSize)
+                    MacBlockRow(
+                        block: block, session: session, fontSize: fontSize,
+                        highlight: !finding || find?.query.isEmpty != false ? nil : (block.id == current ? .current : matches.contains(block.id) ? .match : .dimmed)
+                    )
+                    .id(block.id)
                 }
             }
         }
@@ -72,6 +89,29 @@ struct MacBlockList<Session: BlockSession>: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: follow)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if finding, let find {
+                FindBar(find: find, count: matches.count) { step in
+                    let list = matches
+                    guard !list.isEmpty else { return }
+                    find.current = (find.current + step + list.count) % list.count
+                    reveal(list[find.current])
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .onChange(of: find?.query) { _, _ in
+            guard finding, let find else { return }
+            find.current = max(0, matches.count - 1)
+            if let last = matches.last { reveal(last) }
+        }
+        .animation(.snappy(duration: 0.25), value: finding)
+    }
+
+    private func reveal(_ id: UUID) {
+        // stop pinning to the bottom so the match stays where it was scrolled to
+        apply { $0.userScrolled(to: ScrollExtent(top: 0, height: 1, content: 2)) }
+        withAnimation(.easeOut(duration: 0.25)) { position.scrollTo(id: id, anchor: .center) }
     }
 
     // the visible rect already accounts for the keyboard, the input bar inset and bottom alignment
@@ -100,10 +140,17 @@ struct MacBlockList<Session: BlockSession>: View {
     }
 }
 
+enum BlockHighlight {
+    case current
+    case match
+    case dimmed
+}
+
 private struct MacBlockRow<Session: BlockSession>: View {
     let block: MacBlock
     let session: Session
     let fontSize: Double
+    var highlight: BlockHighlight?
 
     private var rerun: (() -> Void)? {
         guard session.phase == .ready, !block.command.isEmpty else { return nil }
@@ -148,17 +195,32 @@ private struct MacBlockRow<Session: BlockSession>: View {
         return items
     }
 
+    private var promptColor: Color {
+        if block.isRunning { return Chrome.warning }
+        if block.failed { return Chrome.failure }
+        return block.exitCode == nil ? Chrome.secondaryText : Color(BlockTheme.added)
+    }
+
     @ViewBuilder
     var body: some View {
         if !block.command.isEmpty || block.hasOutput {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 header
-                if !block.command.isEmpty {
-                    Text(block.command)
-                        .font(.system(size: fontSize, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color(BlockTheme.text))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                if block.command.isEmpty {
+                    HStack { Spacer(minLength: 0); status }
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: fontSize * 0.75, weight: .heavy))
+                            .foregroundStyle(promptColor)
+                            .accessibilityHidden(true)
+                        Text(block.command)
+                            .font(.system(size: fontSize, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Color(BlockTheme.text))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        status
+                    }
                 }
                 if block.hasOutput {
                     OutputTextView(
@@ -166,11 +228,11 @@ private struct MacBlockRow<Session: BlockSession>: View {
                         actions: actions
                     )
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
+                    .padding(.top, 2)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(block.failed ? Chrome.failure.opacity(0.07) : Color.clear)
             .overlay(alignment: .leading) {
@@ -179,8 +241,21 @@ private struct MacBlockRow<Session: BlockSession>: View {
             .overlay(alignment: .top) {
                 Rectangle().fill(Chrome.subtleDivider).frame(height: 1)
             }
+            .overlay {
+                if highlight == .current {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Chrome.warning, lineWidth: 1.5)
+                        .padding(3)
+                } else if highlight == .match {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Chrome.warning.opacity(0.35), lineWidth: 1)
+                        .padding(3)
+                }
+            }
+            .opacity(highlight == .dimmed ? 0.35 : 1)
             .contentShape(Rectangle())
             .chromeContextMenu(menuItems)
+            .accessibilityElement(children: .contain)
         }
     }
 
@@ -196,15 +271,26 @@ private struct MacBlockRow<Session: BlockSession>: View {
             }
             if let git = block.git {
                 BranchChip(session: session, branch: git.branch)
-                GitStatsChip(git: git)
+                GitStatsChip(session: session, git: git)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        HStack(spacing: 6) {
             if let code = block.exitCode, code != 0 {
-                status("exit \(code)", color: Chrome.failure)
+                Text("exit \(code)")
+                    .font(.system(.caption2, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(Chrome.failure)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Chrome.failure.opacity(0.14), in: Capsule())
             }
             if let target = block.connectedTo {
-                status("connected to \(target)", color: Color(BlockTheme.added))
+                statusText("connected to \(target)", color: Color(BlockTheme.added))
             } else if let duration = block.duration {
-                status("(\(MacBlock.formatDuration(duration)))", color: Chrome.secondaryText)
+                statusText(MacBlock.formatDuration(duration), color: Chrome.secondaryText)
             } else if block.isRunning {
                 HStack(spacing: 4) {
                     ProgressView().controlSize(.mini)
@@ -214,6 +300,7 @@ private struct MacBlockRow<Session: BlockSession>: View {
                 .foregroundStyle(Chrome.secondaryText)
             }
         }
+        .fixedSize()
     }
 
     private func staticFolder(_ text: String) -> some View {
@@ -224,10 +311,86 @@ private struct MacBlockRow<Session: BlockSession>: View {
         .chipStyle()
     }
 
-    private func status(_ text: String, color: Color) -> some View {
+    private func statusText(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.system(.caption2, design: .monospaced))
             .foregroundStyle(color)
             .lineLimit(1)
+    }
+}
+
+private struct FindBar: View {
+    @Bindable var find: BlockFind
+    let count: Int
+    let step: (Int) -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Chrome.secondaryText)
+                TextField("Find in session", text: $find.query)
+                    .font(Chrome.Typeface.monoBody)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .focused($focused)
+                    .onSubmit { step(-1) }
+                if !find.query.isEmpty {
+                    Text(count == 0 ? "No matches" : "\(find.current + 1) of \(count)")
+                        .font(.system(.caption, design: .rounded).weight(.medium))
+                        .foregroundStyle(Chrome.secondaryText)
+                        .monospacedDigit()
+                        .fixedSize()
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 40)
+            .chromeGlassCapsule()
+            ChromeGlassGroup(spacing: 0) {
+                HStack(spacing: 0) {
+                    stepButton("chevron.up", label: "Previous Match") { step(-1) }
+                    stepButton("chevron.down", label: "Next Match") { step(1) }
+                }
+                .chromeGlassCapsule(interactive: true)
+            }
+            Button {
+                Haptics.tap()
+                find.end()
+            } label: {
+                Text("Done").font(Chrome.Typeface.label).padding(.horizontal, 4)
+            }
+            .buttonStyle(GlassButtonStyle())
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background {
+            LinearGradient(
+                stops: [
+                    .init(color: Chrome.terminalBackground, location: 0),
+                    .init(color: Chrome.terminalBackground.opacity(0.94), location: 0.75),
+                    .init(color: Chrome.terminalBackground.opacity(0), location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            .padding(.bottom, -14)
+            .allowsHitTesting(false)
+        }
+        .onAppear { focused = true }
+    }
+
+    private func stepButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(count == 0 ? Chrome.secondaryText : Chrome.text)
+                .frame(width: 38, height: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ChromePressStyle())
+        .disabled(count == 0)
+        .accessibilityLabel(label)
     }
 }

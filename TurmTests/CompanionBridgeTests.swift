@@ -680,6 +680,112 @@ struct CompanionBridgeTests {
         })
     }
 
+    private func moveShell(_ rig: Rig, to folder: URL) async throws {
+        let path = folder.resolvingSymlinksInPath().path
+        rig.session.submit("cd " + ShellQuoting.quote(path))
+        try #require(await wait { rig.session.phase == .ready && rig.session.directory == path })
+    }
+
+    private func completions(_ rig: Rig) -> (line: String, cursor: Int, start: Int, end: Int, items: [CompanionCompletion])? {
+        rig.outbox.messages.lazy.compactMap { message -> (String, Int, Int, Int, [CompanionCompletion])? in
+            if case .completions(let id, let line, let cursor, let start, let end, let items) = message, id == rig.session.id {
+                (line, cursor, start, end, items)
+            } else {
+                nil
+            }
+        }.last
+    }
+
+    @Test func completionOffersTheFilesInTheShellsFolder() async throws {
+        let rig = try Rig()
+        defer { rig.finish() }
+        let folder = try rig.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data().write(to: folder.appendingPathComponent("alpha-notes.txt"))
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("alphabet"), withIntermediateDirectories: true)
+        try #require(await wait { rig.session.phase == .ready })
+        try await moveShell(rig, to: folder)
+
+        rig.bridge.handle(.complete(id: rig.session.id, line: "cat alp", cursor: 7), from: rig.peer)
+
+        try #require(await wait { completions(rig) != nil })
+        let reply = try #require(completions(rig))
+        #expect(reply.line == "cat alp")
+        #expect(reply.cursor == 7)
+        #expect(reply.start == 4)
+        #expect(reply.end == 7)
+        #expect(reply.items.contains { $0.insert.hasPrefix("alpha-notes.txt") })
+        #expect(reply.items.contains { $0.insert.hasPrefix("alphabet") })
+        #expect(reply.items.count <= CompanionBridge.maxCompletions)
+        #expect(rig.outbox.errorCodes.isEmpty)
+    }
+
+    @Test func completionMeasuresTheCursorInUTF16() async throws {
+        let rig = try Rig()
+        defer { rig.finish() }
+        let folder = try rig.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data().write(to: folder.appendingPathComponent("zeta.log"))
+        try #require(await wait { rig.session.phase == .ready })
+        try await moveShell(rig, to: folder)
+
+        // the emoji is two utf-16 units, so the word starts at 8, where counting characters would say 7
+        let line = "echo 😀 ze"
+        rig.bridge.handle(.complete(id: rig.session.id, line: line, cursor: line.utf16.count), from: rig.peer)
+
+        try #require(await wait { completions(rig) != nil })
+        let reply = try #require(completions(rig))
+        #expect(reply.line == line)
+        #expect(reply.start == 8)
+        #expect(reply.end == line.utf16.count)
+        #expect(reply.items.contains { $0.insert.hasPrefix("zeta.log") })
+    }
+
+    @Test func completionRejectsACursorOutsideTheLine() async throws {
+        let rig = try Rig()
+        defer { rig.finish() }
+        rig.bridge.handle(.complete(id: rig.session.id, line: "ls", cursor: 9), from: rig.peer)
+        rig.bridge.handle(.complete(id: rig.session.id, line: "ls", cursor: -1), from: rig.peer)
+        // inside a surrogate pair is not a place to complete
+        rig.bridge.handle(.complete(id: rig.session.id, line: "😀", cursor: 1), from: rig.peer)
+        #expect(rig.outbox.errorCodes == Array(repeating: CompanionErrorCode.malformed, count: 3))
+    }
+
+    @Test func completionAndActionsForUnknownShellsAreNotFound() async throws {
+        let rig = try Rig()
+        defer { rig.finish() }
+        rig.bridge.handle(.complete(id: UUID(), line: "ls", cursor: 2), from: rig.peer)
+        rig.bridge.handle(.listActions(id: UUID()), from: rig.peer)
+        #expect(rig.outbox.errorCodes == [CompanionErrorCode.notFound, CompanionErrorCode.notFound])
+    }
+
+    @Test func listingActionsResolvesTheProjectsCommands() async throws {
+        let rig = try Rig()
+        defer { rig.finish() }
+        let folder = try rig.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("let package = Package(name: \"x\", targets: [.executableTarget(name: \"x\")])".utf8)
+            .write(to: folder.appendingPathComponent("Package.swift"))
+        try #require(await wait { rig.session.phase == .ready })
+        try await moveShell(rig, to: folder)
+        try #require(await wait { !rig.session.project.actions.isEmpty })
+
+        rig.bridge.handle(.listActions(id: rig.session.id), from: rig.peer)
+
+        let actions = try #require(rig.outbox.messages.lazy.compactMap { message -> [CompanionAction]? in
+            if case .actions(let id, let items) = message, id == rig.session.id { items } else { nil }
+        }.last)
+        #expect(actions.count == rig.session.project.actions.count)
+        #expect(actions.contains { $0.command.hasPrefix("swift build") })
+        // the bar's own actions lead, and an action rooted in the shell's folder needs no cd
+        let firstPlain = actions.firstIndex { !$0.featured } ?? actions.count
+        #expect(actions[..<firstPlain].allSatisfy { $0.featured })
+        #expect(actions[firstPlain...].allSatisfy { !$0.featured })
+        #expect(actions.contains { $0.featured })
+        #expect(!actions.contains { $0.command.hasPrefix("cd ") })
+        #expect(Set(actions.map(\.group)) == ["Swift Package"])
+    }
+
     private func cleanupUploads(_ rig: Rig, root: URL) {
         rig.finish()
         UserDefaults.standard.removeObject(forKey: "turm.companion.uploads")

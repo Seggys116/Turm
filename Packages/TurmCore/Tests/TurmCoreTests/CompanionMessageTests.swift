@@ -84,6 +84,17 @@ struct CompanionMessageTests {
             .fileContents(id: id, path: "/tmp/a.txt", data: Data([0x48, 0x69, 0x0A]), truncated: false),
             .writeFile(id: id, path: "/tmp/b.txt", data: Data([0x48, 0x69]), overwrite: false),
             .cancelTransfer(id: id),
+            .complete(id: id, line: "git checkout fea", cursor: 16),
+            .completions(id: id, line: "git checkout fea", cursor: 16, start: 13, end: 16, items: [
+                CompanionCompletion(insert: "feature/x", display: "feature/x", detail: "branch", symbol: "arrow.triangle.branch"),
+                CompanionCompletion(insert: "'my file.txt'", display: "my file.txt", symbol: "doc"),
+            ]),
+            .completions(id: id, line: "", cursor: 0, start: 0, end: 0, items: []),
+            .listActions(id: id),
+            .actions(id: id, items: [
+                CompanionAction(id: "swiftpm.build", title: "Build", symbol: "hammer.fill", command: "swift build", group: "Swift Package", featured: true),
+                CompanionAction(id: "swiftpm.clean", title: "Clean", symbol: "trash", command: "cd '/Users/z/p' && swift package clean", group: "Swift Package", featured: false),
+            ]),
             .directoryShortcutInfo(path: "/Users/z", existing: shortcut, draft: shortcut),
             .commandShortcutInfo(command: "make", existing: nil, draft: shortcut),
             .shortcuts([shortcut]),
@@ -177,5 +188,42 @@ struct CompanionMessageTests {
     @Test func unknownMessageFailsToDecode() {
         let data = Data(#"{"launchMissiles":{}}"#.utf8)
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(CompanionMessage.self, from: data) }
+    }
+}
+
+struct CompletionReplyTests {
+    private func item(_ insert: String) -> CompanionCompletion {
+        CompanionCompletion(insert: insert, display: insert, symbol: "doc")
+    }
+
+    @Test func applyingReplacesTheWordAndPutsTheCursorAfterIt() throws {
+        let reply = CompletionReply(line: "cat alp | wc", start: 4, end: 7, items: [item("alpha.txt")])
+        let applied = try #require(reply.applying(item("alpha.txt")))
+        #expect(applied.text == "cat alpha.txt | wc")
+        #expect(applied.cursor == 13)
+    }
+
+    @Test func offsetsCountUTF16AroundEmoji() throws {
+        let reply = CompletionReply(line: "echo 😀 ze", start: 8, end: 10, items: [item("zeta.log")])
+        let applied = try #require(reply.applying(item("zeta.log")))
+        #expect(applied.text == "echo 😀 zeta.log")
+        #expect(applied.cursor == 16)
+    }
+
+    @Test func boundsOutsideTheLineOrInsideACharacterAreRefused() {
+        #expect(CompletionReply(line: "ls", start: 1, end: 9, items: []).applying(item("x")) == nil)
+        #expect(CompletionReply(line: "ls", start: 2, end: 1, items: []).applying(item("x")) == nil)
+        #expect(CompletionReply(line: "😀", start: 1, end: 2, items: []).applying(item("x")) == nil)
+    }
+
+    @Test func commonInsertIsWhatEveryItemSharesBeyondTheTypedWord() {
+        let typedInFull = CompletionReply(line: "cd Pro", start: 3, end: 6, items: [item("Projects/"), item("Programs/")])
+        #expect(typedInFull.commonInsert == nil)
+        let longer = CompletionReply(line: "cd Pr", start: 3, end: 5, items: [item("Projects/"), item("Programs/")])
+        #expect(longer.commonInsert == "Pro")
+        let single = CompletionReply(line: "cd Pro", start: 3, end: 6, items: [item("Projects/")])
+        #expect(single.commonInsert == "Projects/")
+        let none = CompletionReply(line: "cd ", start: 3, end: 3, items: [item("a"), item("b")])
+        #expect(none.commonInsert == nil)
     }
 }

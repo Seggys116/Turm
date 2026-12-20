@@ -53,6 +53,13 @@ protocol BlockSession: AnyObject, Observable {
     func branches() async throws -> (names: [String], current: String?)
     func switchBranch(to name: String) async throws -> String?
 
+    var supportsDiff: Bool { get }
+    var supportsCompletion: Bool { get }
+    var supportsActions: Bool { get }
+    func complete(line: String, cursor: Int) async throws -> CompletionReply
+    func actions() async throws -> [CompanionAction]
+    func diff(scope: CompanionDiffScope) async throws -> (text: String, truncated: Bool)
+
     var revealTitle: String? { get }
     func reveal(_ path: String)
 
@@ -91,6 +98,22 @@ extension BlockSession {
 
     func switchBranch(to name: String) async throws -> String? {
         throw BlockSessionError(text: "Branches are not available in this session.")
+    }
+
+    var supportsDiff: Bool { false }
+    var supportsCompletion: Bool { false }
+    var supportsActions: Bool { false }
+
+    func complete(line: String, cursor: Int) async throws -> CompletionReply {
+        throw BlockSessionError(text: "Completion is not available in this session.")
+    }
+
+    func actions() async throws -> [CompanionAction] {
+        throw BlockSessionError(text: "Project actions are not available in this session.")
+    }
+
+    func diff(scope: CompanionDiffScope) async throws -> (text: String, truncated: Bool) {
+        throw BlockSessionError(text: "Changes are not available in this session.")
     }
 
     var revealTitle: String? { nil }

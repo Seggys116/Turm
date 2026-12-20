@@ -110,15 +110,35 @@ struct BranchChip<Session: BlockSession>: View {
     let session: Session
     let branch: String
 
+    @State private var showsChanges = false
+
     @ViewBuilder
     var body: some View {
-        if session.supportsBranches {
+        if session.supportsDiff {
+            ChromeMenuTrigger(items: items) {
+                label.contentShape(Rectangle().inset(by: -6))
+            }
+            .accessibilityLabel("Branch \(branch)")
+            .sheet(isPresented: $showsChanges) { DiffSheet(session: session) }
+        } else if session.supportsBranches {
             label
                 .chromeTap { session.showsBranches = true }
                 .accessibilityLabel("Branch \(branch)")
         } else {
             label.accessibilityLabel("Branch \(branch)")
         }
+    }
+
+    private func items() -> [ChromeMenuItem] {
+        var items: [ChromeMenuItem] = []
+        if session.supportsBranches {
+            items.append(ChromeMenuItem(title: "Switch Branch", systemImage: "arrow.triangle.branch") {
+                session.showsBranches = true
+            })
+        }
+        items.append(ChromeMenuItem(title: "Show Changes", systemImage: "plusminus") { showsChanges = true })
+        items.append(ChromeMenuItem(title: "Copy Branch Name", systemImage: "doc.on.doc") { UIPasteboard.general.string = branch })
+        return items
     }
 
     private var label: some View {
@@ -160,10 +180,25 @@ struct EnvironmentChip<Session: BlockSession>: View {
     }
 }
 
-struct GitStatsChip: View {
+struct GitStatsChip<Session: BlockSession>: View {
+    let session: Session
     let git: CompanionGit
+    @State private var showsChanges = false
 
+    @ViewBuilder
     var body: some View {
+        if session.supportsDiff {
+            label
+                .chromeTap { showsChanges = true }
+                .accessibilityLabel("\(git.files) changed files, \(git.added) added, \(git.removed) removed")
+                .accessibilityHint("Shows the changes")
+                .sheet(isPresented: $showsChanges) { DiffSheet(session: session) }
+        } else {
+            label
+        }
+    }
+
+    private var label: some View {
         HStack(spacing: 4) {
             Image(systemName: "doc").imageScale(.small)
             Text("\(git.files)")

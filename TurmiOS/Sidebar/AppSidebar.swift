@@ -16,6 +16,7 @@ struct AppSidebar: View {
     var hosts = SSHHostStore.shared
     #endif
     @State private var query = ""
+    @Environment(\.splitLayout) private var splitLayout
 
     var body: some View {
         List {
@@ -25,11 +26,16 @@ struct AppSidebar: View {
         }
         .chromeList()
         .navigationTitle("Turm")
-        .navigationBarTitleDisplayMode(.large)
-        .searchable(text: $query, prompt: "Search hosts and devices")
-        .modifier(BottomSearch())
+        .modifier(SidebarTitleMode())
+        .searchable(
+            text: $query,
+            placement: splitLayout ? .navigationBarDrawer(displayMode: .always) : .automatic,
+            prompt: "Search hosts and devices"
+        )
+        .modifier(BottomSearch(enabled: !splitLayout))
         .toolbar { sidebarToolbar }
         .sessionDrop(into: workspace)
+        .background(SidebarBarProbe { workspace.sidebarBarCentre = $0 })
         .animation(.snappy(duration: 0.25), value: workspace.sessions.count)
     }
 
@@ -118,8 +124,6 @@ struct AppSidebar: View {
                 Button("Pair a Mac", systemImage: "plus") { workspace.showsPairing = true }
                     .labelStyle(.iconOnly)
             }
-        } footer: {
-            Text("Open a Mac to use the spaces on that machine.")
         }
     }
 
@@ -187,9 +191,22 @@ struct AppSidebar: View {
     }
 }
 
-private struct BottomSearch: ViewModifier {
+private struct SidebarTitleMode: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
+            content.toolbarTitleDisplayMode(.inlineLarge)
+        } else {
+            content.navigationBarTitleDisplayMode(.large)
+        }
+    }
+}
+
+// in a sidebar column a search bar at the foot covers the last rows
+private struct BottomSearch: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *), enabled {
             content.toolbar {
                 DefaultToolbarItem(kind: .search, placement: .bottomBar)
             }
@@ -248,5 +265,59 @@ struct HostPicker: View {
 
     private func addHost() {
         workspace.editingHost = SSHHost(key: "", hostname: "")
+    }
+}
+
+
+// the centre line of the sidebar's bar buttons in window space, so the session strip beside it can line up with it
+private struct SidebarBarProbe: UIViewRepresentable {
+    let report: (CGFloat?) -> Void
+
+    func makeUIView(context: Context) -> SidebarBarProbeView {
+        let view = SidebarBarProbeView()
+        view.isUserInteractionEnabled = false
+        view.report = report
+        return view
+    }
+
+    func updateUIView(_ view: SidebarBarProbeView, context: Context) {
+        view.report = report
+    }
+}
+
+final class SidebarBarProbeView: UIView {
+    var report: ((CGFloat?) -> Void)?
+    private var reported: CGFloat??
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        measure()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        measure()
+    }
+
+    private func measure() {
+        guard let window else { return }
+        var row: CGFloat?
+        var controller = next
+        while let responder = controller, !(responder is UIViewController) { controller = responder.next }
+        if let bar = (controller as? UIViewController)?.navigationController?.navigationBar, !bar.isHidden {
+            row = Self.firstButton(in: bar).map { $0.convert($0.bounds, to: window).midY }
+        }
+        guard reported != .some(row) else { return }
+        reported = .some(row)
+        // layout runs inside swiftui's update, so hand the value over on the next turn
+        DispatchQueue.main.async { [weak self] in self?.report?(row) }
+    }
+
+    private static func firstButton(in view: UIView) -> UIView? {
+        for child in view.subviews where !(child is UISearchBar) && !child.isHidden {
+            if child is UIControl, child.bounds.height >= 24, child.bounds.width >= 24 { return child }
+            if let found = firstButton(in: child) { return found }
+        }
+        return nil
     }
 }

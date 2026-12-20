@@ -8,6 +8,9 @@ struct MacInputBar<Session: BlockSession>: View {
     @State private var recalled: Int?
     @State private var draft = ""
     @State private var focus = CommandFieldFocus()
+    @State private var completion: CompletionReply?
+    @State private var completionRequest = 0
+    @State private var actions: [CompanionAction] = []
 
     private var canRecallOlder: Bool {
         (recalled ?? -1) + 1 < session.commands.count
@@ -17,63 +20,182 @@ struct MacInputBar<Session: BlockSession>: View {
         session.phase != .ready
     }
 
+    private var suggestion: String? {
+        if session.supportsShortcuts, InputAssist.token(in: command) != nil { return nil }
+        return InputAssist.suggestion(for: command, commands: session.commands)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            if running, let progress = session.runningBlock?.progress {
-                BlockProgressStrip(report: progress)
+        let suggestion = suggestion
+        VStack(alignment: .leading, spacing: 8) {
+            if !running {
+                if let completion {
+                    CompletionStrip(reply: completion, pick: pick, dismiss: { self.completion = nil })
+                } else {
+                    InputAssistStrip(session: session, text: $command)
+                }
+                chips
+                if !actions.isEmpty {
+                    ProjectActionBar(actions: actions, run: run)
+                        .padding(.horizontal, -12)
+                }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                if !running { chips }
-                HStack(spacing: 6) {
-                    // the field stays mounted in both phases so the keyboard never dismisses
-                    ZStack(alignment: .leading) {
-                        CommandField(
-                            text: $command, fontSize: fontSize, running: running, focus: focus,
-                            onSubmit: send, onRecall: recall, onBytes: session.input,
-                            kittyFlags: { session.runningBlock?.kittyFlags ?? 0 }
-                        )
-                        .frame(minHeight: 36)
-                        .opacity(running ? 0 : 1)
-                        .allowsHitTesting(!running)
-                        if running { runningLabel }
-                    }
+            ChromeGlassGroup(spacing: 8) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    composer(suggestion: suggestion)
                     if running {
                         interruptButton
                     } else {
-                        circle("chevron.up", label: "Previous Command", enabled: canRecallOlder) { recall(-1) }
-                        circle("chevron.down", label: "Next Command", enabled: recalled != nil) { recall(1) }
-                        Button(action: send) {
-                            Image(systemName: "arrow.up")
-                                .font(.footnote.weight(.bold))
-                                .foregroundStyle(command.isEmpty ? Chrome.secondaryText : Chrome.onAccent)
-                                .frame(width: 36, height: 36)
-                                .background(command.isEmpty ? Chrome.chipFill : Chrome.accent, in: Circle())
-                        }
-                        .disabled(command.isEmpty)
-                        .accessibilityLabel("Send")
+                        sendButton
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Chrome.inputBackground.ignoresSafeArea(.container, edges: [.bottom, .horizontal]))
-        .overlay(alignment: .top) { Chrome.divider.frame(height: 1) }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .bottom) {
+            LinearGradient(
+                stops: [
+                    .init(color: Chrome.terminalBackground.opacity(0), location: 0),
+                    .init(color: Chrome.terminalBackground.opacity(0.94), location: 0.22),
+                    .init(color: Chrome.terminalBackground, location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
+            .allowsHitTesting(false)
+        }
+        .animation(.spring(duration: 0.28, bounce: 0.12), value: running)
+        .animation(.snappy(duration: 0.2), value: completion)
+        .onChange(of: command) { _, text in
+            if let shown = completion, shown.line != text { completion = nil }
+        }
+        .task(id: session.supportsActions ? session.directory : nil) {
+            guard session.supportsActions, !session.directory.isEmpty else {
+                actions = []
+                return
+            }
+            actions = (try? await session.actions()) ?? []
+        }
+    }
+
+    // one match is typed straight in; several fill what they share and stay offered, as tab does in a shell
+    private func complete() {
+        guard session.supportsCompletion, !running else { return }
+        let line = command
+        let cursor = focus.cursor ?? line.utf16.count
+        completionRequest += 1
+        let request = completionRequest
+        Task {
+            let reply = try? await session.complete(line: line, cursor: cursor)
+            guard request == completionRequest else { return }
+            guard let reply, command == line, !reply.items.isEmpty else {
+                Haptics.warn()
+                return
+            }
+            if reply.items.count == 1 {
+                pick(reply.items[0], from: reply)
+            } else if let shared = reply.commonInsert,
+                      let filled = reply.applying(CompanionCompletion(insert: shared, display: shared, symbol: "")) {
+                command = filled.text
+                focus.placeCursor(at: filled.cursor)
+                completion = CompletionReply(line: filled.text, start: reply.start, end: filled.cursor, items: reply.items)
+            } else {
+                completion = reply
+            }
+        }
+    }
+
+    private func pick(_ item: CompanionCompletion) {
+        guard let completion else { return }
+        pick(item, from: completion)
+    }
+
+    private func pick(_ item: CompanionCompletion, from reply: CompletionReply) {
+        guard command == reply.line, let applied = reply.applying(item) else { return }
+        completion = nil
+        command = applied.text
+        focus.placeCursor(at: applied.cursor)
+    }
+
+    private func run(_ action: CompanionAction) {
+        guard !running else { return }
+        session.submit(action.command)
+    }
+
+    private func composer(suggestion: String?) -> some View {
+        VStack(spacing: 0) {
+            if running, let progress = session.runningBlock?.progress {
+                BlockProgressStrip(report: progress)
+                    .clipShape(Capsule())
+                    .padding(.horizontal, 18)
+                    .padding(.top, 5)
+            }
+            HStack(spacing: 4) {
+                // the field stays mounted in both phases so the keyboard never dismisses
+                ZStack(alignment: .leading) {
+                    CommandField(
+                        text: $command, fontSize: fontSize, running: running, focus: focus,
+                        onSubmit: send, onRecall: recall, onBytes: session.input,
+                        kittyFlags: { session.runningBlock?.kittyFlags ?? 0 },
+                        suggestion: suggestion,
+                        onAcceptSuggestion: { if let suggestion { command = suggestion } },
+                        onTab: complete
+                    )
+                    .frame(minHeight: 40)
+                    .opacity(running ? 0 : 1)
+                    .allowsHitTesting(!running)
+                    if running { runningLabel }
+                }
+                if !running {
+                    recallButton("chevron.up", label: "Previous Command", enabled: canRecallOlder) { recall(-1) }
+                    recallButton("chevron.down", label: "Next Command", enabled: recalled != nil) { recall(1) }
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 6)
+            .padding(.vertical, 2)
+        }
+        .frame(minHeight: 46)
+        .chromeGlass(in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 16, weight: .bold))
+                .frame(width: 46, height: 46)
+        }
+        .buttonStyle(GlassButtonStyle(kind: command.isEmpty ? .plain : .prominent, circle: true))
+        .disabled(command.isEmpty)
+        .accessibilityLabel("Send")
     }
 
     private var runningLabel: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("Running. Keys go to the command.")
-                .font(.system(.footnote, design: .monospaced))
+            if let started = session.runningBlock?.startedAt {
+                TimelineView(.periodic(from: started, by: 1)) { timeline in
+                    Text(MacBlock.formatDuration(timeline.date.timeIntervalSince(started)))
+                        .font(.system(.footnote, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(Chrome.text)
+                        .monospacedDigit()
+                }
+            }
+            Text("Keys go to the program")
+                .font(.system(.footnote, design: .rounded))
                 .foregroundStyle(Chrome.secondaryText)
-                .lineLimit(2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { focus.activate() }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows the keyboard")
     }
 
     private var interruptButton: some View {
@@ -81,9 +203,12 @@ struct MacInputBar<Session: BlockSession>: View {
             Haptics.warn()
             session.interrupt()
         } label: {
-            Label("Interrupt", systemImage: "stop.fill")
+            Label("Stop", systemImage: "stop.fill")
+                .labelStyle(.titleAndIcon)
+                .frame(height: 46)
         }
-        .buttonStyle(ChromeButtonStyle(kind: .destructive, compact: true))
+        .buttonStyle(GlassButtonStyle(kind: .destructive))
+        .accessibilityLabel("Interrupt")
     }
 
     @ViewBuilder
@@ -116,15 +241,15 @@ struct MacInputBar<Session: BlockSession>: View {
         .chipStyle()
     }
 
-    private func circle(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+    private func recallButton(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(enabled ? Chrome.text : Chrome.secondaryText)
-                .frame(width: 36, height: 36)
-                .background(Chrome.chipFill, in: Circle())
-                .overlay(Circle().stroke(Chrome.chipStroke, lineWidth: 1))
+                .foregroundStyle(enabled ? Chrome.text : Chrome.secondaryText.opacity(0.6))
+                .frame(width: 34, height: 40)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(ChromePressStyle())
         .disabled(!enabled)
         .accessibilityLabel(label)
     }

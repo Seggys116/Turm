@@ -120,6 +120,60 @@ enum DemoFixtures {
         "\u{1B}[33mcf5f316\u{1B}[m Add the Turm iOS app with Remote Access to the Mac's shells, direct SSH with Turm blocks, and optional iCloud sync",
     ]
 
+    // matches gitStatus: the parser change is staged and the list change is not
+    static func diff(_ scope: CompanionDiffScope) -> String {
+        switch scope {
+        case .staged: stagedDiff.joined(separator: "\n") + "\n"
+        case .unstaged: unstagedDiff.joined(separator: "\n") + "\n"
+        case .commit: ""
+        }
+    }
+
+    private static let stagedDiff = [
+        "diff --git a/Packages/TurmCore/Sources/TurmCore/Shell/ShellEvent.swift b/Packages/TurmCore/Sources/TurmCore/Shell/ShellEvent.swift",
+        "index 4c1d2e0..9b7a3f1 100644",
+        "--- a/Packages/TurmCore/Sources/TurmCore/Shell/ShellEvent.swift",
+        "+++ b/Packages/TurmCore/Sources/TurmCore/Shell/ShellEvent.swift",
+        "@@ -198,16 +198,24 @@ public enum ShellEvent: Equatable, Sendable {",
+        "     static func parse(_ fields: [Substring]) -> ShellEvent? {",
+        "         switch fields.first {",
+        "-        case \"P\":",
+        "-            return .prompt",
+        "+        case \"P\" where fields.count >= 3:",
+        "+            let token = String(fields[1])",
+        "+            guard token.count == 16 else { return nil }",
+        "+            return .remotePrompt(token: token, exitCode: nil, path: nil)",
+        "         case \"D\":",
+        "-            return .finished(exitCode: Int32(fields[1]) ?? 0)",
+        "+            guard fields.count >= 3 else { return nil }",
+        "+            let code = Int32(fields[1])",
+        "+            let path = String(fields[2])",
+        "+            return .remotePrompt(token: promptToken, exitCode: code, path: path)",
+        "         default:",
+        "             return nil",
+        "         }",
+        "     }",
+    ]
+
+    private static let unstagedDiff = [
+        "diff --git a/TurmiOS/Blocks/MacBlockList.swift b/TurmiOS/Blocks/MacBlockList.swift",
+        "index 7e0aa31..c24f9d8 100644",
+        "--- a/TurmiOS/Blocks/MacBlockList.swift",
+        "+++ b/TurmiOS/Blocks/MacBlockList.swift",
+        "@@ -41,9 +41,13 @@ struct MacBlockList<Session: BlockSession>: View {",
+        "         .scrollPosition($position)",
+        "         .defaultScrollAnchor(.bottom, for: .initialOffset)",
+        "-        .scrollDismissesKeyboard(.immediately)",
+        "+        .defaultScrollAnchor(.bottom, for: .alignment)",
+        "+        .scrollDismissesKeyboard(.interactively)",
+        "         .onScrollPhaseChange { old, phase, context in",
+        "+            let user = Self.isUser(phase)",
+        "+            guard user || Self.isUser(old) else { return }",
+        "+            userScrolling = user",
+        "             apply { $0.userScrolled(to: Self.extent(context.geometry)) }",
+        "         }",
+    ]
+
     private static let gitStatus = [
         "## \u{1B}[32mmain\u{1B}[m...\u{1B}[31morigin/main\u{1B}[m",
         "\u{1B}[32mM\u{1B}[m  Packages/TurmCore/Sources/TurmCore/Shell/ShellEvent.swift",

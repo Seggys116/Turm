@@ -24,6 +24,7 @@ final class MacBlock: Identifiable {
 
     @ObservationIgnored private var emulator: MacBlockEmulator?
     @ObservationIgnored private var started: Date?
+    var startedAt: Date? { started }
     @ObservationIgnored private var refresh: Task<Void, Never>?
 
     init(summary: BlockSummary, columns: Int = 80, rows: Int = 24, macName: String? = nil) {

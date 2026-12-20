@@ -77,6 +77,22 @@ nonisolated struct ReservedArea: Equatable, Sendable {
 }
 
 extension ReservedArea {
+    static func horizontalFold(in proxy: GeometryProxy) -> ClosedRange<CGFloat>? {
+        #if canImport(SwiftUI, _version: 8.0.85)
+        guard #available(iOS 27.1, *) else { return nil }
+        let size = proxy.size
+        let fold = proxy.reservedRegions(kind: .division)
+            .filter { $0.isActive && $0.frame.width >= size.width * 0.5 && $0.frame.width > $0.frame.height }
+            .map(\.frame)
+            .first { $0.minY > 0 && $0.maxY < size.height }
+        return fold.map { $0.minY...$0.maxY }
+        #else
+        return nil
+        #endif
+    }
+}
+
+extension ReservedArea {
     func adding(status: CGRect?, along axis: Axis) -> ReservedArea {
         guard let status else { return self }
         let hole = status.intersection(CGRect(origin: .zero, size: size))

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.0
+
+- Turm on the Mac now answers Tab completion and project action requests from the iPhone and iPad app. In the app, Tab (on the key bar or a hardware keyboard) completes the word at the cursor from the Mac: a single match is typed in, and several fill in what they share and are offered as a row to pick from. The grey history suggestion still takes priority when there is one.
+- The project bar's actions, such as Build, Test and Run, appear above the composer in the app for a Mac shell in a recognised project, with the rest in a menu.
+- The iPhone and iPad app has a new look on iOS and iPadOS 26, with Liquid Glass tabs, buttons and a floating composer that shows how long a running command has taken.
+- Find in Session in the app searches every command and its output in a Mac session, or an SSH session showing Turm blocks, and steps through the matches.
+- Tapping a block's changes in the app opens the staged and unstaged diff, and the branch chip has a menu to switch branches, show changes or copy the branch name.
+- On the iPhone Duo the app uses the whole display in every posture. Open, the sessions sit on one side of the fold and the output runs the full width around the clock. In tabletop the output takes the upper screen and the composer, recent commands and shortcuts sit below the fold. Closed, the session's buttons and tabs sit in the strip under the clock.
+- On iPad and the open Duo the session's tab strip lines up with the sidebar's bar, and the sidebar search stays at the top instead of covering the last rows.
+
 ## 2.1.8
 
 - The bar above the input shows the Python virtual environment or conda environment your shell has active, such as `.venv` after `source .venv/bin/activate`. Click it to deactivate the environment, copy its path or name, or open its folder. It follows `deactivate` and `conda deactivate`, appears inside SSH sessions, and also shows in the iPhone and iPad app, for both Mac sessions and direct SSH connections.
