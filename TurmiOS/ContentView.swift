@@ -7,6 +7,8 @@ extension FocusedValues {
 extension EnvironmentValues {
     /// Whether AdaptiveShell shows the sidebar and the detail side by side, per ShellLayout.
     @Entry var splitLayout = false
+    @Entry var splitSettled = false
+    @Entry var tabRail: TabRailExtent?
 }
 
 // each window owns its workspace, created on first use so a discarded view value never builds one

@@ -5,24 +5,16 @@ struct BlockProgressStrip: View {
     let report: Terminal.ProgressReport
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Rectangle().fill(Chrome.subtleDivider)
-                if report.state == .indeterminate {
-                    TimelineView(.animation) { timeline in
-                        let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
-                        Rectangle()
-                            .fill(color)
-                            .frame(width: proxy.size.width * 0.25)
-                            .offset(x: (proxy.size.width * 1.25) * phase - proxy.size.width * 0.25)
-                    }
-                } else {
-                    Rectangle()
-                        .fill(color)
-                        .frame(width: proxy.size.width * Double(report.progress ?? 0) / 100)
+        ZStack {
+            Rectangle().fill(Chrome.subtleDivider)
+            if report.state == .indeterminate {
+                TimelineView(.animation) { timeline in
+                    let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
+                    ProgressSpan(start: 1.25 * phase - 0.25, end: 1.25 * phase).fill(color)
                 }
+            } else {
+                ProgressSpan(start: 0, end: Double(report.progress ?? 0) / 100).fill(color)
             }
-            .clipped()
         }
         .frame(height: 2)
     }
@@ -33,5 +25,17 @@ struct BlockProgressStrip: View {
         case .pause: Chrome.secondaryText
         default: SwiftUI.Color(BlockTheme.added)
         }
+    }
+}
+
+// a shape rather than a GeometryReader, which kept its first width when the glass bar around it changed size
+private struct ProgressSpan: Shape {
+    let start: Double
+    let end: Double
+
+    func path(in rect: CGRect) -> Path {
+        let from = min(max(start, 0), 1)
+        let to = min(max(end, from), 1)
+        return Path(CGRect(x: rect.minX + rect.width * from, y: rect.minY, width: rect.width * (to - from), height: rect.height))
     }
 }

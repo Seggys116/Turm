@@ -4,6 +4,7 @@ import TurmCore
 struct TerminalDetail: View {
     let workspace: Workspace
     @Environment(\.splitLayout) private var splitLayout
+    @Environment(\.splitSettled) private var splitSettled
 
     var body: some View {
         ZStack {
@@ -23,7 +24,9 @@ struct TerminalDetail: View {
         // The session strip is the header: back, tabs, keyboard and menu. The system bar would sit
         // above it as a second header. On a phone that bar was also the way back to the session list,
         // so the strip draws that button once the bar is hidden.
-        .toolbarVisibility(workspace.selected == nil ? .automatic : .hidden, for: .navigationBar)
+        // Moving between one column and two hands this view to another navigation controller, which shows its bar again
+        // until the visibility changes.
+        .toolbarVisibility(workspace.selected == nil || !splitSettled ? .automatic : .hidden, for: .navigationBar)
         .background(Chrome.terminalBackground.ignoresSafeArea())
         .toolbarBackground(Chrome.terminalBackground, for: .navigationBar)
         .containerBackground(Chrome.terminalBackground, for: .navigation)
@@ -144,13 +147,15 @@ private struct SessionBar: ViewModifier {
     @State private var system = SystemBars()
     @State private var insets = EdgeInsets()
     @State private var bottom = CGFloat.infinity
+    @State private var railEnd = CGFloat.infinity
 
     func body(content: Content) -> some View {
         ToolbarVerticalEdgeReader { edge in
             if let edge, !system.foldable, let place = railPlace(on: edge) {
                 content
+                    .environment(\.tabRail, TabRailExtent(edge: edge, width: place.width, end: railEnd))
                     .overlay {
-                        TabRail(workspace: workspace, showsTabs: place.height >= TabRail.heightWithTabs)
+                        TabRail(workspace: workspace, showsTabs: place.height >= TabRail.heightWithTabs) { railEnd = $0 }
                             .frame(width: place.width, height: place.height)
                             .position(x: place.midX, y: place.midY)
                             .ignoresSafeArea()
@@ -243,9 +248,30 @@ private struct SessionBar: ViewModifier {
     private static let statusCentreAboveBottom: CGFloat = 58
 }
 
+/// The column a vertical rail takes from the session, and how far down the window its buttons reach.
+struct TabRailExtent: Equatable {
+    let edge: HorizontalEdge
+    let width: CGFloat
+    let end: CGFloat
+}
+
+/// Lets a bar at the foot of a session run under the rail's column once it sits below the last button.
+struct ClearOfTabRail: ViewModifier {
+    @Environment(\.tabRail) private var rail
+    @State private var top: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let reach = rail.map { top >= $0.end ? -$0.width : 0 } ?? 0
+        content
+            .padding(rail?.edge == .leading ? .leading : .trailing, reach)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
+    }
+}
+
 private struct TabRail: View {
     let workspace: Workspace
     let showsTabs: Bool
+    let onEnd: (CGFloat) -> Void
     static let heightWithTabs: CGFloat = 3 * 44 + 4 * 8 + 8 + 56
     @Environment(\.splitLayout) private var splitLayout
     @Namespace private var selection
@@ -270,6 +296,7 @@ private struct TabRail: View {
                 SessionButtons(workspace: workspace, tab: tab)
             }
             ChromeIconButton(systemImage: "plus", label: "New Session") { workspace.showsHostPicker = true }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { onEnd($0) }
             Spacer(minLength: 0)
         }
         .padding(.vertical, 4)
@@ -348,6 +375,7 @@ private struct TabStrip: View {
     @Environment(\.splitLayout) private var splitLayout
     @State private var atTop = false
     @State private var frame = CGRect.zero
+    @State private var origin = CGPoint.zero
     @Namespace private var selection
 
     var body: some View {
@@ -358,7 +386,8 @@ private struct TabStrip: View {
                 .offset(y: min(0, shift))
         }
         .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.top < 1 } action: { atTop = $0 }
-        .background(WindowFrameProbe { if frame != $0 { frame = $0 } })
+        .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
+        .background(WindowFrameProbe(origin: origin) { if frame != $0 { frame = $0 } })
     }
 
     private var besideSidebar: CGFloat {
@@ -616,6 +645,8 @@ private struct ReconnectBanner: View {
 }
 
 private struct WindowFrameProbe: UIViewRepresentable {
+    // a view that only moves is not laid out again, so a new origin is what asks for another measurement
+    let origin: CGPoint
     let report: (CGRect) -> Void
 
     func makeUIView(context: Context) -> WindowFrameProbeView {
@@ -645,8 +676,10 @@ final class WindowFrameProbeView: UIView {
     }
 
     func measure() {
-        guard let window else { return }
-        let frame = convert(bounds, to: window)
-        DispatchQueue.main.async { [weak self] in self?.report?(frame) }
+        // swiftui asks before it has moved the view, so the frame is only right on the next turn
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window else { return }
+            report?(convert(bounds, to: window))
+        }
     }
 }

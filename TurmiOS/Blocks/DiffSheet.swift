@@ -252,6 +252,6 @@ private struct DiffFileBody: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(fill)
+            .background(fill, in: Rectangle())
     }
 }

@@ -61,6 +61,7 @@ struct BlockSessionScreen<Session: BlockSession>: View {
     private var bottomBar: some View {
         if session.acceptsInput, !finding {
             MacInputBar(session: session, fontSize: preferences.fontSize)
+                .modifier(ClearOfTabRail())
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }

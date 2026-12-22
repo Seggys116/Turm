@@ -21,6 +21,18 @@ enum DemoFixtures {
 
     static let prodWeb = SSHHost(key: "prod-web", hostname: "prod-web.internal", user: "deploy")
     static let pi = SSHHost(key: "pi", hostname: "raspberrypi.local", user: "pi")
+    static let hosts = [
+        prodWeb,
+        pi,
+        SSHHost(key: "staging", hostname: "staging.internal", user: "deploy"),
+        SSHHost(key: "postgres", hostname: "db-1.internal", user: "admin"),
+        SSHHost(key: "build-box", hostname: "build.internal", user: "ci"),
+        SSHHost(key: "edge-eu", hostname: "eu.edge.internal", user: "deploy"),
+        SSHHost(key: "media", hostname: "media.local", user: "dev"),
+        SSHHost(key: "backup", hostname: "backup.internal", user: "admin"),
+        SSHHost(key: "gateway", hostname: "gw.internal", user: "admin"),
+        SSHHost(key: "metrics", hostname: "metrics.internal", user: "deploy"),
+    ]
 
     static let turm: DemoShell = {
         let git = CompanionGit(branch: "main", files: 3, added: 42, removed: 9)
@@ -30,7 +42,7 @@ enum DemoFixtures {
                 block("git log --oneline -6", folder: "Projects/turm", git: git, seconds: 0.041, output: gitLog),
                 block("git status -sb", folder: "Projects/turm", git: git, seconds: 0.032, output: gitStatus),
                 block("ls -l Packages/TurmCore/Sources/TurmCore", folder: "Projects/turm", git: git, seconds: 0.006, output: listing),
-                block("swift test --filter ShellStreamParserTests", folder: "Projects/turm", git: git, seconds: 4.81, output: swiftTest),
+                block("swift test --filter ParserTests", folder: "Projects/turm", git: git, seconds: 4.81, output: swiftTest),
                 block("swift build -c release", folder: "Projects/turm", git: git, exit: 1, seconds: 6.42, output: swiftBuild),
             ]
         )
@@ -44,7 +56,10 @@ enum DemoFixtures {
                 command: "npm run build"
             ),
             history: [
+                block("git switch billing-v2", folder: "Projects/api", git: git, seconds: 0.052, output: gitSwitch),
                 block("git pull --ff-only", folder: "Projects/api", git: git, seconds: 1.21, output: gitPull),
+                block("npm ci", folder: "Projects/api", git: git, seconds: 4.12, output: npmInstall),
+                block("npm test", folder: "Projects/api", git: git, seconds: 2.36, output: npmTest),
             ],
             running: RunningBlock(
                 id: UUID(), command: "npm run build", location: "~/Projects/api", bytes: npmBuild,
@@ -70,7 +85,7 @@ enum DemoFixtures {
         BlockSummary(
             id: UUID(), command: "", location: "", exitCode: nil, text: plain(motd), connectedTo: prodWeb.key, styled: styled(motd)
         ),
-        remote("uptime", seconds: 0.004, output: uptime),
+        remote("uptime -p", seconds: 0.004, output: uptime),
         remote("df -h /", seconds: 0.007, output: diskFree),
         remote("docker ps --format \"table {{.Names}}\\t{{.Image}}\\t{{.Status}}\"", seconds: 0.093, output: dockerPS),
         remote("systemctl status nginx --no-pager -n 0", seconds: 0.021, output: nginxStatus),
@@ -117,7 +132,7 @@ enum DemoFixtures {
         "\u{1B}[33m32fce49\u{1B}[m Run the keychain migration off the main thread so a slow keychain cannot stall launch",
         "\u{1B}[33m4d3f915\u{1B}[m Import SwiftTerm and Network where their members are used, which Xcode 26 requires",
         "\u{1B}[33m0f44a4a\u{1B}[m Keep the project readable by Xcode 26 and build the iOS app without the iOS 27.1 SDK",
-        "\u{1B}[33mcf5f316\u{1B}[m Add the Turm iOS app with Remote Access to the Mac's shells, direct SSH with Turm blocks, and optional iCloud sync",
+        "\u{1B}[33mcf5f316\u{1B}[m Add the Turm iOS app with remote access, direct SSH with Turm blocks, and optional iCloud sync",
     ]
 
     // matches gitStatus: the parser change is staged and the list change is not
@@ -134,7 +149,7 @@ enum DemoFixtures {
         "index 4c1d2e0..9b7a3f1 100644",
         "--- a/Packages/TurmCore/Sources/TurmCore/Shell/ShellEvent.swift",
         "+++ b/Packages/TurmCore/Sources/TurmCore/Shell/ShellEvent.swift",
-        "@@ -198,16 +198,24 @@ public enum ShellEvent: Equatable, Sendable {",
+        "@@ -198,10 +198,16 @@ public enum ShellEvent: Equatable, Sendable {",
         "     static func parse(_ fields: [Substring]) -> ShellEvent? {",
         "         switch fields.first {",
         "-        case \"P\":",
@@ -148,7 +163,8 @@ enum DemoFixtures {
         "+            guard fields.count >= 3 else { return nil }",
         "+            let code = Int32(fields[1])",
         "+            let path = String(fields[2])",
-        "+            return .remotePrompt(token: promptToken, exitCode: code, path: path)",
+        "+            return .remotePrompt(token: promptToken,",
+        "+                exitCode: code, path: path)",
         "         default:",
         "             return nil",
         "         }",
@@ -156,11 +172,11 @@ enum DemoFixtures {
     ]
 
     private static let unstagedDiff = [
-        "diff --git a/TurmiOS/Blocks/MacBlockList.swift b/TurmiOS/Blocks/MacBlockList.swift",
+        "diff --git a/TurmiOS/Blocks/BlockList.swift b/TurmiOS/Blocks/BlockList.swift",
         "index 7e0aa31..c24f9d8 100644",
-        "--- a/TurmiOS/Blocks/MacBlockList.swift",
-        "+++ b/TurmiOS/Blocks/MacBlockList.swift",
-        "@@ -41,9 +41,13 @@ struct MacBlockList<Session: BlockSession>: View {",
+        "--- a/TurmiOS/Blocks/BlockList.swift",
+        "+++ b/TurmiOS/Blocks/BlockList.swift",
+        "@@ -41,9 +41,13 @@ struct BlockList<Session: BlockSession>: View {",
         "         .scrollPosition($position)",
         "         .defaultScrollAnchor(.bottom, for: .initialOffset)",
         "-        .scrollDismissesKeyboard(.immediately)",
@@ -177,20 +193,20 @@ enum DemoFixtures {
     private static let gitStatus = [
         "## \u{1B}[32mmain\u{1B}[m...\u{1B}[31morigin/main\u{1B}[m",
         "\u{1B}[32mM\u{1B}[m  Packages/TurmCore/Sources/TurmCore/Shell/ShellEvent.swift",
-        " \u{1B}[31mM\u{1B}[m TurmiOS/Blocks/MacBlockList.swift",
+        " \u{1B}[31mM\u{1B}[m TurmiOS/Blocks/BlockList.swift",
         "\u{1B}[31m??\u{1B}[m Turm.xcodeproj/xcshareddata/",
     ]
 
     private static let listing = [
         "total 0",
-        "drwxr-xr-x@ 12 dev  staff  384 Oct  1 17:44 \u{1B}[34mCompanion\u{1B}[39;49m\u{1B}[0m",
-        "drwxr-xr-x@  4 dev  staff  128 Oct  1 17:44 \u{1B}[34mKeyboard\u{1B}[39;49m\u{1B}[0m",
-        "drwxr-xr-x@  9 dev  staff  288 Oct  1 17:44 \u{1B}[34mSSH\u{1B}[39;49m\u{1B}[0m",
-        "drwxr-xr-x@  5 dev  staff  160 Oct  1 17:44 \u{1B}[34mShell\u{1B}[39;49m\u{1B}[0m",
-        "drwxr-xr-x@  3 dev  staff   96 Oct  1 17:44 \u{1B}[34mShortcuts\u{1B}[39;49m\u{1B}[0m",
-        "drwxr-xr-x@  5 dev  staff  160 Oct  1 17:44 \u{1B}[34mSupport\u{1B}[39;49m\u{1B}[0m",
-        "drwxr-xr-x@  7 dev  staff  224 Oct  1 17:44 \u{1B}[34mSync\u{1B}[39;49m\u{1B}[0m",
-        "drwxr-xr-x@  3 dev  staff   96 Oct  1 17:44 \u{1B}[34mTheme\u{1B}[39;49m\u{1B}[0m",
+        "drwxr-xr-x 12 dev  staff  384 Oct  1 17:44 \u{1B}[34mCompanion\u{1B}[39;49m\u{1B}[0m",
+        "drwxr-xr-x  4 dev  staff  128 Oct  1 17:44 \u{1B}[34mKeyboard\u{1B}[39;49m\u{1B}[0m",
+        "drwxr-xr-x  9 dev  staff  288 Oct  1 17:44 \u{1B}[34mSSH\u{1B}[39;49m\u{1B}[0m",
+        "drwxr-xr-x  5 dev  staff  160 Oct  1 17:44 \u{1B}[34mShell\u{1B}[39;49m\u{1B}[0m",
+        "drwxr-xr-x  3 dev  staff   96 Oct  1 17:44 \u{1B}[34mShortcuts\u{1B}[39;49m\u{1B}[0m",
+        "drwxr-xr-x  5 dev  staff  160 Oct  1 17:44 \u{1B}[34mSupport\u{1B}[39;49m\u{1B}[0m",
+        "drwxr-xr-x  7 dev  staff  224 Oct  1 17:44 \u{1B}[34mSync\u{1B}[39;49m\u{1B}[0m",
+        "drwxr-xr-x  3 dev  staff   96 Oct  1 17:44 \u{1B}[34mTheme\u{1B}[39;49m\u{1B}[0m",
     ]
 
     private static let swiftTest: [String] = [
@@ -198,19 +214,19 @@ enum DemoFixtures {
         "[1/1] Write swift-version-4A2EBE8C6F4E83F1.txt",
         "Build complete! (2.37s)",
     ] + [
-        "recordedRemoteSessionInOneChunk",
-        "recordedRemoteSessionSplitAtEveryByte",
-        "recordedRemoteSessionOneByteAtATime",
-        "eventsKeepTheirPlaceBetweenOutput",
-        "altScreenSwitchIsFound",
-        "oversizedEnvironmentEndedByStringTerminatorIsDiscarded",
-        "malformedRemoteMarkersAreNotEvents",
-        "foreignOscSplitAcrossChunksPassesThrough",
-        "foreignOscPassesThroughUntouched",
-        "environmentWithinLimitIsDecoded",
-        "oversizedEnvironmentIsDiscardedAndParsingResumes",
+        "oneChunk",
+        "splitAnywhere",
+        "byteByByte",
+        "eventOrder",
+        "altScreen",
+        "stringEnd",
+        "badMarkers",
+        "splitOSC",
+        "foreignOSC",
+        "environment",
+        "oversized",
     ].map { "\u{1B}[92m\u{2714}\u{1B}[0m Test \($0)() passed after 0.929 seconds." } + [
-        "\u{1B}[92m\u{2714}\u{1B}[0m Suite ShellStreamParserTests passed after 0.930 seconds.",
+        "\u{1B}[92m\u{2714}\u{1B}[0m Suite ParserTests passed after 0.930 seconds.",
         "\u{1B}[92m\u{2714}\u{1B}[0m Test run with 11 tests in 1 suite passed after 0.930 seconds.",
     ]
 
@@ -219,22 +235,48 @@ enum DemoFixtures {
         "[1/4] Write sources",
         "[3/4] Compiling TurmCore ShellEvent.swift",
         "\u{1B}[1m/Users/dev/Projects/turm/Packages/TurmCore/Sources/TurmCore/Shell/ShellEvent.swift:212:41: \u{1B}[1;31merror: \u{1B}[0m\u{1B}[1mcannot find 'promptToken' in scope\u{1B}[0m",
-        "\u{1B}[34m210 |\u{1B}[0m             let code = Int32(fields[1])",
-        "\u{1B}[34m211 |\u{1B}[0m             let path = String(fields[2])",
-        "\u{1B}[34m212 |\u{1B}[0m             return .remotePrompt(token: promptToken, exitCode: code, path: path)",
-        "\u{1B}[34m    |\u{1B}[0m                                         `- \u{1B}[1;31merror: \u{1B}[0mcannot find 'promptToken' in scope",
-        "\u{1B}[34m213 |\u{1B}[0m         default:",
-        "\u{1B}[34m214 |\u{1B}[0m             return nil",
+        "\u{1B}[34m210 |\u{1B}[0m     let code = Int32(fields[1])",
+        "\u{1B}[34m211 |\u{1B}[0m     let path = String(fields[2])",
+        "\u{1B}[34m212 |\u{1B}[0m     return .remotePrompt(token: promptToken,",
+        "\u{1B}[34m    |\u{1B}[0m                                 \u{1B}[1;31m^~~~~~~~~~~\u{1B}[0m",
+        "\u{1B}[34m213 |\u{1B}[0m         exitCode: code, path: path)",
+        "\u{1B}[34m214 |\u{1B}[0m default:",
     ]
 
     private static let gitPull: [String] = [
         "Updating 3f2a91c..8be04d7",
         "Fast-forward",
-        " src/routes/billing/invoices.ts | 48 \u{1B}[32m" + String(repeating: "+", count: 37) + "\u{1B}[m\u{1B}[31m"
-            + String(repeating: "-", count: 11) + "\u{1B}[m",
-        " src/lib/stripe.ts              | 12 \u{1B}[32m" + String(repeating: "+", count: 9) + "\u{1B}[m\u{1B}[31m"
-            + String(repeating: "-", count: 3) + "\u{1B}[m",
-        " 2 files changed, 46 insertions(+), 14 deletions(-)",
+        " src/routes/billing/invoices.ts | 41 \u{1B}[32m" + String(repeating: "+", count: 11) + "\u{1B}[m\u{1B}[31m"
+            + "-" + "\u{1B}[m",
+        " src/lib/stripe.ts              |  9 \u{1B}[32m" + String(repeating: "+", count: 7) + "\u{1B}[m\u{1B}[31m"
+            + "--" + "\u{1B}[m",
+        " 2 files changed, 46 insertions(+), 4 deletions(-)",
+    ]
+
+    private static let gitSwitch = [
+        "Switched to branch 'billing-v2'",
+        "Your branch is behind 'origin/billing-v2' by 2",
+        "commits, and can be fast-forwarded.",
+    ]
+
+    private static let npmInstall = [
+        "",
+        "added 411 packages, and audited 412 packages in 4s",
+        "",
+        "found \u{1B}[32m0\u{1B}[0m vulnerabilities",
+    ]
+
+    private static let npmTest = [
+        "",
+        "> api@2.4.0 test",
+        "> vitest run",
+        "",
+        " \u{1B}[32m\u{2713}\u{1B}[0m src/lib/stripe.test.ts \u{1B}[2m(8 tests)\u{1B}[0m",
+        " \u{1B}[32m\u{2713}\u{1B}[0m src/routes/billing/invoices.test.ts \u{1B}[2m(12 tests)\u{1B}[0m",
+        " \u{1B}[32m\u{2713}\u{1B}[0m src/routes/billing/refunds.test.ts \u{1B}[2m(9 tests)\u{1B}[0m",
+        "",
+        " Test Files  \u{1B}[32m3 passed\u{1B}[0m (3)",
+        "      Tests  \u{1B}[32m29 passed\u{1B}[0m (29)",
     ]
 
     private static let npmBuild = Data(([
@@ -277,7 +319,7 @@ enum DemoFixtures {
     ]
 
     private static let uptime = [
-        " 17:52:31 up 23 days,  4:11,  1 user,  load average: 0.18, 0.21, 0.17",
+        "up 3 weeks, 2 days, 4 hours, 11 minutes",
     ]
 
     private static let diskFree = [
@@ -287,9 +329,9 @@ enum DemoFixtures {
 
     private static let dockerPS = [
         "NAMES      IMAGE                   STATUS",
-        "web        ghcr.io/acme/web:1.14   Up 3 days (healthy)",
+        "web        ghcr.io/acme/web:1.14   Up 3 days",
         "worker     ghcr.io/acme/web:1.14   Up 3 days",
-        "postgres   postgres:16-alpine      Up 23 days (healthy)",
+        "postgres   postgres:16-alpine      Up 23 days",
         "redis      redis:7-alpine          Up 23 days",
     ]
 

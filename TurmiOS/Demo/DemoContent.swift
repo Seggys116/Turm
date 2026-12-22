@@ -64,7 +64,7 @@ enum DemoContent {
         let ssh = SSHTerminalSession(host: DemoFixtures.prodWeb)
         ssh.showDemo(DemoFixtures.remoteHistory.map { MacBlock(summary: $0) }, home: DemoFixtures.remoteHome)
 
-        prepared = Prepared(hosts: makeHosts([DemoFixtures.prodWeb, DemoFixtures.pi]), mac: mac, ssh: ssh, running: running)
+        prepared = Prepared(hosts: makeHosts(DemoFixtures.hosts), mac: mac, ssh: ssh, running: running)
     }
 
     static func workspace() -> Workspace? {

@@ -39,6 +39,7 @@ struct AdaptiveShell: View {
     @State private var width: CGFloat = 0
     @State private var fold: ClosedRange<CGFloat>?
     @State private var tabletop = false
+    @State private var splitSettled = false
 
     private var stacksColumns: Bool {
         guard fold == nil else { return false }
@@ -66,6 +67,7 @@ struct AdaptiveShell: View {
         }
         .navigationSplitViewStyle(.balanced)
         .environment(\.splitLayout, layout.split)
+        .environment(\.splitSettled, splitSettled)
         .background { MacClosePrompt(macs: macs) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onGeometryChange(for: Bool.self) { ReservedArea.horizontalFold(in: $0) != nil } action: { tabletop = $0 }
@@ -75,38 +77,30 @@ struct AdaptiveShell: View {
             homePath.removeLast()
         }
         .onChange(of: columnVisibility) { _, visibility in
-            if stacksColumns {
-                if visibility == .detailOnly {
-                    if workspace.compactColumn == .sidebar, workspace.selectedID != nil { workspace.compactColumn = .detail }
-                } else if workspace.compactColumn == .detail {
-                    show(.detail)
-                }
+            guard stacksColumns else {
+                // the system writes a visibility of its own while the columns are being laid out, which is not a choice to keep
+                guard layout.split, splitSettled, workspace.sidebarHidden != (columnVisibility == .detailOnly) else { return }
+                workspace.sidebarHidden = columnVisibility == .detailOnly
                 return
             }
-            guard layout.split else { return }
-            switch visibility {
-            case .detailOnly:
-                if !workspace.sidebarHidden { workspace.sidebarHidden = true }
-            case .doubleColumn, .all:
-                if workspace.sidebarHidden { workspace.sidebarHidden = false }
-            default:
-                break
+            if visibility == .detailOnly {
+                if workspace.compactColumn == .sidebar, workspace.selectedID != nil { workspace.compactColumn = .detail }
+            } else if workspace.compactColumn == .detail {
+                show(.detail)
             }
         }
         .onChange(of: workspace.sidebarHidden) { _, hidden in
-            if layout.split {
-                revealColumns(hidden)
-            } else {
-                preferredColumn = hidden ? .detail : .sidebar
-                workspace.compactColumn = hidden ? .detail : .sidebar
+            guard !layout.split else {
+                revealColumns()
+                return
             }
+            preferredColumn = hidden ? .detail : .sidebar
+            workspace.compactColumn = hidden ? .detail : .sidebar
         }
         .onChange(of: layout.split) { _, split in
             if stacksColumns {
                 show(workspace.compactColumn)
-            } else if split {
-                revealColumns(workspace.sidebarHidden)
-            } else {
+            } else if !split {
                 if columnVisibility != .automatic { columnVisibility = .automatic }
                 let page: NavigationSplitViewColumn = workspace.selectedID == nil ? .sidebar : .detail
                 preferredColumn = page
@@ -123,6 +117,12 @@ struct AdaptiveShell: View {
             focus(for: column)
         }
         .onAppear { show(workspace.compactColumn) }
+        .task(id: [layout.split, stacksColumns]) {
+            splitSettled = false
+            guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return }
+            if layout.split || stacksColumns { show(workspace.compactColumn) }
+            splitSettled = true
+        }
     }
 
     @ViewBuilder
@@ -147,24 +147,25 @@ struct AdaptiveShell: View {
 
     /// A column chosen before this view exists still has to be the one on screen.
     private func show(_ column: WorkspaceColumn) {
+        // kept up to date in every layout: folding shut goes straight from stacked columns to a compact stack
+        let compact: NavigationSplitViewColumn = column == .sidebar ? .sidebar : .detail
+        if preferredColumn != compact { preferredColumn = compact }
         if stacksColumns {
             let next: NavigationSplitViewVisibility = column == .sidebar ? .doubleColumn : .detailOnly
             if columnVisibility != next { columnVisibility = next }
             return
         }
-        guard !layout.split else {
-            revealColumns(workspace.sidebarHidden)
-            return
-        }
-        let next: NavigationSplitViewColumn = column == .sidebar ? .sidebar : .detail
-        if preferredColumn != next { preferredColumn = next }
+        if layout.split { revealColumns() }
     }
 
     /// Both columns stay up until the sidebar is hidden. `.automatic` would collapse them again
     /// as soon as a session is selected.
-    private func revealColumns(_ hidden: Bool) {
-        let next: NavigationSplitViewVisibility = hidden ? .detailOnly : .doubleColumn
-        if columnVisibility != next { columnVisibility = next }
+    ///
+    /// This and the change handlers compare the values as they are now, never the ones a change delivered: two changes
+    /// crossing in one update would otherwise swap the visibility and `sidebarHidden` back and forth without end.
+    private func revealColumns() {
+        guard (columnVisibility == .detailOnly) != workspace.sidebarHidden || columnVisibility == .automatic else { return }
+        columnVisibility = workspace.sidebarHidden ? .detailOnly : .doubleColumn
     }
 
     private func focus(for column: WorkspaceColumn) {

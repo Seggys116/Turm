@@ -9,6 +9,7 @@ struct MacBlockList<Session: BlockSession>: View {
     let fontSize: Double
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var follow = BottomFollow()
+    @State private var opened = false
     @State private var userScrolling = false
     @State private var area = CGSize.zero
     @Environment(\.blockFind) private var find
@@ -49,7 +50,7 @@ struct MacBlockList<Session: BlockSession>: View {
             apply { $0.userScrolled(to: Self.extent(context.geometry)) }
         }
         .onScrollGeometryChange(for: ScrollExtent.self, of: Self.extent) { old, new in
-            if userScrolling || Self.scrolledUp(from: old, to: new) {
+            if userScrolling || (opened && Self.scrolledUp(from: old, to: new)) {
                 apply { $0.userScrolled(to: new) }
             } else {
                 var pin = false
@@ -63,6 +64,11 @@ struct MacBlockList<Session: BlockSession>: View {
         }
         .onChange(of: fontSize) {
             session.setViewport(area, fontSize: fontSize)
+        }
+        // while the first rows are measured the offset moves by itself, which looks the same as a wheel tick upwards
+        .task {
+            guard (try? await Task.sleep(for: .milliseconds(700))) != nil else { return }
+            opened = true
         }
         .overlay(alignment: .bottomTrailing) {
             if !follow.following {
@@ -292,12 +298,10 @@ private struct MacBlockRow<Session: BlockSession>: View {
             } else if let duration = block.duration {
                 statusText(MacBlock.formatDuration(duration), color: Chrome.secondaryText)
             } else if block.isRunning {
-                HStack(spacing: 4) {
-                    ProgressView().controlSize(.mini)
-                    Text("running")
-                }
-                .font(.system(.caption2, design: .monospaced))
-                .foregroundStyle(Chrome.secondaryText)
+                // the spinner has no baseline, so only the text lines up with the command
+                statusText("running", color: Chrome.secondaryText)
+                    .padding(.leading, 20)
+                    .overlay(alignment: .leading) { ProgressView().controlSize(.mini) }
             }
         }
         .fixedSize()

@@ -111,8 +111,9 @@ final class MacBlockEmulator: TerminalDelegate {
 
         var row = settledBase + settledLengths.count
         while row < settledEnd, let line = terminal.getScrollInvariantLine(row: row) {
-            let piece = NSMutableAttributedString(attributedString: render(line))
-            if terminal.getScrollInvariantLine(row: row + 1)?.isWrapped != true { piece.append(Self.newline) }
+            let continues = continues(after: row)
+            let piece = NSMutableAttributedString(attributedString: render(line, continues: continues))
+            if !continues { piece.append(Self.newline) }
             settled.append(piece)
             settledLengths.append(piece.length)
             row += 1
@@ -121,7 +122,7 @@ final class MacBlockEmulator: TerminalDelegate {
         var live: [(text: NSAttributedString, wrapped: Bool)] = []
         for row in settledEnd..<(trimmed + buffer.yDisp + terminal.rows) {
             guard let line = terminal.getScrollInvariantLine(row: row) else { continue }
-            live.append((render(line), line.isWrapped))
+            live.append((render(line, continues: continues(after: row)), line.isWrapped))
         }
         while let last = live.last, last.text.length == 0, !last.wrapped {
             live.removeLast()
@@ -201,7 +202,7 @@ final class MacBlockEmulator: TerminalDelegate {
             guard let line = terminal.getScrollInvariantLine(row: row) else { break }
             if started, !line.isWrapped { result.append(Self.newline) }
             starts.append(result.length)
-            let text = render(line)
+            let text = render(line, continues: continues(after: row))
             result.append(text)
             if text.length > 0 || line.isWrapped || row < covered { kept = (result.length, starts.count) }
             started = true
@@ -345,14 +346,19 @@ final class MacBlockEmulator: TerminalDelegate {
         }
     }
 
-    private func render(_ line: BufferLine) -> NSAttributedString {
+    private func continues(after row: Int) -> Bool {
+        terminal.getScrollInvariantLine(row: row + 1)?.isWrapped == true
+    }
+
+    // a space written in the last column of a line that wraps is part of the text; cells never written are not
+    private func render(_ line: BufferLine, continues: Bool) -> NSAttributedString {
         var end = line.count
         while end > 0 {
             let cell = line[end - 1]
             if cell.width != 0 {
                 let character = terminal.getCharacter(for: cell)
                 let background = cell.attribute.bg
-                guard character == " " || character == "\u{0}",
+                guard character == "\u{0}" || (character == " " && !continues),
                       background == .defaultInvertedColor || background == .defaultColor
                 else { break }
             }
